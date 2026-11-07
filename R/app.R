@@ -262,6 +262,24 @@ run_app <- function(launch.browser = interactive()) {
   spatiotemporal = c("Map of the site means" = "map", "Moran correlogram of the site means" = "correlogram",
                      "Series of the sites and trends" = "series", "ACF of the mean series" = "acf"))
 
+# The variogram that the diagnosis fitted to one variable, for its plot: on normal scores
+# for a count, on the residuals of the linear trend surface when its R2 passes
+# `detrend_r2`, with the same cutoff (half the diagonal of the area) and the model chosen
+# by .fit_variogram(), so that the plot draws the nugget, sill and range of the table.
+.variogram_view <- function(coords, z, detrend_r2 = 0.4) {
+  o <- !is.na(z)
+  coords <- as.matrix(coords)[o, , drop = FALSE]; z <- z[o]
+  scores <- .is_count(z)
+  if (scores) z <- .normal_scores(z)
+  tr <- .spatial_trend(coords, z)
+  detrended <- tr$r2 > detrend_r2
+  zv <- if (detrended) tr$resid else z
+  cutoff <- 0.5 * sqrt(sum(apply(coords, 2, function(v) diff(range(v)))^2))
+  v <- gstat::variogram(z ~ 1, locations = ~ x + y, data = data.frame(z = zv, x = coords[, 1], y = coords[, 2]), cutoff = cutoff)
+  list(v = data.frame(dist = v$dist, gamma = v$gamma), fit = .fit_variogram(coords, zv), detrended = detrended,
+       trend_r2 = tr$r2, scores = scores)
+}
+
 .draw_diagnosis <- function(d, variable, cex = 1, pt = 1, what = .diagnosis_plots(d$family)[[1]]) {
   what <- match.arg(what, unname(.diagnosis_plots(d$family)))
   z <- d$X[, variable]
@@ -273,8 +291,24 @@ run_app <- function(launch.browser = interactive()) {
   graphics::par(cex = cex, mar = c(4.2, 4.2, 2.5, 1))
   switch(what,
     variogram = {
-      v <- gstat::variogram(z ~ 1, locations = ~ x + y, data = data.frame(z = z, x = d$coords[, 1], y = d$coords[, 2])[o, ])
-      graphics::plot(v$dist, v$gamma, pch = 19, cex = pt, xlab = "distance", ylab = "semivariance", main = paste("Variogram of", variable))
+      vw <- .variogram_view(d$coords, z, formals(diagnose_variables)$detrend_r2)
+      f <- vw$fit
+      top <- max(c(vw$v$gamma, f$sill), na.rm = TRUE)
+      graphics::plot(vw$v$dist, vw$v$gamma, pch = 19, cex = pt, ylim = c(0, 1.08 * top), xlab = "distance", ylab = "semivariance",
+                     main = paste0("Variogram of ", variable, if (vw$scores) " (normal scores)",
+                                   if (vw$detrended) sprintf(" (residuals of the trend surface, R2 = %.2f)", vw$trend_r2)),
+                     cex.main = if (vw$detrended) 0.9 else 1)
+      if (!is.null(f$fit)) {
+        ln <- gstat::variogramLine(f$fit, maxdist = max(vw$v$dist), n = 200)
+        graphics::lines(ln$dist, ln$gamma, lwd = 2, col = "#2a6fb0")
+        graphics::abline(h = c(f$nugget, f$sill), lty = c(3, 2), col = "grey40")
+        graphics::abline(v = f$range, lty = 2, col = "#c0392b")
+        graphics::legend("bottomright", bty = "n", cex = 0.8, lty = c(1, 3, 2, 2), lwd = c(2, 1, 1, 1),
+                         col = c("#2a6fb0", "grey40", "grey40", "#c0392b"),
+                         c(sprintf("fitted model (%s)", c(Exp = "exponential", Sph = "spherical")[[f$vario_model]]),
+                           sprintf("nugget = %s (%.0f%% of the sill)", format(signif(f$nugget, 3)), 100 * f$nugget_ratio),
+                           sprintf("sill = %s", format(signif(f$sill, 3))), sprintf("range = %s", format(signif(f$range, 3)))))
+      } else graphics::mtext("no variogram model converged (the range is missing in the table)", side = 3, line = 0.2, cex = 0.75 * cex)
     },
     correlogram = {
       cg <- .moran_correlogram(matrix(site_z, ncol = 1, dimnames = list(NULL, variable)), d$coords,
@@ -339,7 +373,7 @@ run_app <- function(launch.browser = interactive()) {
 
 # How to read each plot of the diagnosis.
 .diagnosis_plot_help <- c(
-  variogram = "Semivariance (half the mean squared difference) of pairs of sites by distance: it rises while near sites are more alike than distant ones, and levels off at the range of the dependence.",
+  variogram = "Semivariance (half the mean squared difference) of pairs of sites by distance: it rises while near sites are more alike than distant ones, and levels off at the range of the dependence. The blue curve is the model the diagnosis fitted (exponential or spherical): it starts at the nugget, the variation without spatial structure, and levels off at the sill; the red line is the range of the table. A broad gradient has no sill, so when the trend surface explains much of the variable the variogram is drawn, as in the diagnosis, on its residuals.",
   correlogram = "Moran's I by distance class: positive when sites at that distance have similar values, near the dotted line when they are unrelated. Filled points are significant (5%, Bonferroni over the classes in order). Step 5 shows the same test after the correction.",
   map = "Where the high (yellow) and low (dark) values are. A smooth gradient or large patches point to a large-scale structure; a salt-and-pepper map to little spatial dependence.",
   series = "The series over time (in space-time, a sample of sites in grey and their mean in black) with two trends: the linear one (red, dashed), whose R2 classifies a variable as a trend regime, and the cubic one (blue), the trend the menu below would remove.",

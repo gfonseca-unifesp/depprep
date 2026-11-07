@@ -57,6 +57,26 @@ test_that("every plot of the diagnosis is drawn for its family", {
   expect_error(depprep:::.draw_diagnosis(tm, "a", what = "map"), "should be one of")
 })
 
+test_that("the variogram plot draws the model of the table of the diagnosis", {
+  g <- sim_groups(sim_group("long", 2, "exponential", range = 0.4), sim_group("none", 1, "none"))
+  s <- sim_spatial(150, g, seed = 3)
+  X <- s$X
+  X[, 2] <- X[, 2] + 6 * s$coords[, 1]                     # a strong gradient: the diagnosis detrends
+  sig <- diagnose_variables(X, coords = s$coords, nsim = 0)
+  for (j in 1:2) {
+    vw <- depprep:::.variogram_view(s$coords, X[, j])
+    expect_equal(vw$fit$range, sig$range[j])
+    expect_equal(vw$fit$nugget_ratio, sig$nugget_ratio[j])
+    expect_true(all(vw$v$gamma >= 0))
+  }
+  expect_false(depprep:::.variogram_view(s$coords, X[, 1])$detrended)
+  expect_true(depprep:::.variogram_view(s$coords, X[, 2])$detrended)
+  cnt <- rpois(150, 3 + 2 * s$coords[, 1])
+  expect_true(depprep:::.variogram_view(s$coords, cnt)$scores)
+  miss <- X[, 1]; miss[1:10] <- NA
+  expect_equal(depprep:::.variogram_view(s$coords, miss)$fit$range, diagnose_variables(cbind(a = miss), coords = s$coords, nsim = 0)$range)
+})
+
 test_that("the graphs of the menu are drawn and the menus put in words", {
   set.seed(3)
   xy <- cbind(lon = stats::runif(40), lat = stats::runif(40))
