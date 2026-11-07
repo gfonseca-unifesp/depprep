@@ -393,6 +393,17 @@ test_that("the app server loads the example and builds the data", {
     expect_length(rv$overrides, 1)
     session$setInputs(reg_reset = 1)
     expect_length(rv$overrides, 0)
+    session$setInputs(show_report = 1)                 # nothing to report yet
+    expect_null(rv$report)
+    session$setInputs(mode = "default", cores = 1, both_modes = FALSE, correct = 1)
+    expect_s3_class(rv$cr, "depprep_corrected")
+    session$setInputs(verify = 1)
+    session$setInputs(show_report = 2)                 # the report is viewed in step 6
+    expect_true(file.exists(rv$report))
+    expect_match(as.character(output$report_view$html), "<iframe srcdoc=")
+    expect_match(paste(readLines(rv$report, warn = FALSE), collapse = ""), "Delta R")
+    session$setInputs(mode = "whiten", correct = 2)    # a new correction drops the report viewed
+    expect_null(rv$report)
   })
   ui <- as.character(depprep:::.app_ui())
   expect_s3_class(depprep:::.app_ui(), "shiny.tag.list")

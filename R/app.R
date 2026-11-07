@@ -868,14 +868,18 @@ run_app <- function(launch.browser = interactive()) {
         shiny::uiOutput("preview_help"),
         .figure_ui("preview", "auto")),
       shiny::tabPanel("6. Export",
-        shiny::p(class = "help", "Download the results and the R code that reproduces them."),
+        shiny::p(class = "help", "Download the results and the R code that reproduces them. View the report here before downloading it."),
         shiny::downloadButton("dl_x", "Corrected data (CSV)"),
         shiny::downloadButton("dl_r", "Corrected correlation matrix (CSV)"),
         shiny::downloadButton("dl_report", "Report (HTML)"),
         shiny::downloadButton("dl_code", "R code"),
         shiny::downloadButton("dl_diag6", "Diagnosis before the correction (CSV)"),
         shiny::downloadButton("dl_lisa", "Local Moran's I before and after (CSV, space)"),
+        shiny::downloadButton("dl_delta", "Delta R, corrected minus raw (CSV)"),
         shiny::uiOutput("dl_modes_ui"),
+        shiny::hr(),
+        shiny::actionButton("show_report", "View the report"),
+        shiny::uiOutput("report_view"),
         shiny::hr(),
         shiny::p(class = "help", "Limits: with missing values, the previews of the techniques on observations use only the rows where every variable has a value; project coordinates in degrees beyond about 11 degrees of latitude; filters such as SAR/CAR or STAR are not in the menu."))))
 }
@@ -1266,11 +1270,31 @@ run_app <- function(launch.browser = interactive()) {
                                           list(panels = 2, mar = c(4.2, 4.2, 3.2, 1.5))))
   output$dl_x <- shiny::downloadHandler("corrected_data.csv", function(f) utils::write.csv(rv$cr$X, f, row.names = FALSE))
   output$dl_r <- shiny::downloadHandler("corrected_R.csv", function(f) utils::write.csv(rv$cr$R, f))
-  output$dl_report <- shiny::downloadHandler("depprep_report.html", function(f) {
+  write_report <- function(f) {
     d <- dat()
     do.call(report_correction, c(list(rv$cr, d$X, rv$v, file = f, code = code_text(), signature = rv$sig, grouping = rv$grouping),
                                  pos_args(d)))
+  }
+  # the report viewed is kept and downloaded as it is, until the correction or the
+  # verification changes
+  shiny::observe({ rv$cr; rv$v; rv$report <- NULL })
+  shiny::observeEvent(input$show_report, {
+    if (is.null(rv$cr) || inherits(rv$cr, "error")) { shiny::showNotification("Correct the data in step 4 first.", type = "warning"); return() }
+    if (is.null(rv$v)) { shiny::showNotification("Run the verification of step 5 first: the report shows it.", type = "warning"); return() }
+    f <- tempfile(fileext = ".html")
+    shiny::withProgress(message = "Writing the report", write_report(f))
+    rv$report <- f
   })
+  output$report_view <- shiny::renderUI({
+    shiny::req(rv$report, file.exists(rv$report))
+    shiny::tags$iframe(srcdoc = paste(readLines(rv$report, warn = FALSE, encoding = "UTF-8"), collapse = "
+"),
+                       style = "width:100%;height:80vh;border:1px solid #ccc;margin-top:.6rem")
+  })
+  output$dl_report <- shiny::downloadHandler("depprep_report.html", function(f) {
+    if (!is.null(rv$report) && file.exists(rv$report)) file.copy(rv$report, f, overwrite = TRUE) else write_report(f)
+  })
+  output$dl_delta <- shiny::downloadHandler("delta_R.csv", function(f) { shiny::req(rv$v); utils::write.csv(rv$v$delta_R, f) })
   dl_diagnosis <- shiny::downloadHandler("diagnosis.csv", function(f) utils::write.csv(diagnosis_table(rv$sig, rv$grouping), f, row.names = FALSE))
   output$dl_diag <- dl_diagnosis
   output$dl_diag6 <- dl_diagnosis
