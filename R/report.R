@@ -57,7 +57,7 @@ report_correction <- function(corrected, X, verification = NULL, file = "depprep
   dt <- diagnosis_table(signature, grouping)
   labels <- c(type = "Regime", group = "Group", stability = "Stability", ambiguous = "Ambiguous", .diagnosis_columns)
   sec <- c(sec, "<h2>Diagnosis before the correction</h2>",
-           "<p>Each variable was diagnosed alone, from its own variogram, autocorrelation and periodogram, never from its correlations with the other variables. These signatures chose the regime of each variable and its group; explore them before trusting the correction. <i>dependence p</i>: the test of any dependence (Moran's I and its correlogram in space, Ljung-Box in time); <i>range</i>: the distance at which the variogram levels off; <i>nugget / sill</i>: the share of variation without spatial structure; <i>anisotropy ratio</i>: the longest over the shortest range by direction; <i>AR phi</i>: persistence from one time to the next; <i>seasonal strength</i>: the share of variance in the cycle of that period; <i>stability</i>: how often the variable stays in its group over subsamples.</p>",
+           paste0("<p>Each variable was diagnosed alone, from its own variogram, autocorrelation and periodogram, never from its correlations with the other variables. These signatures chose the regime of each variable and its group; explore them before trusting the correction. ", .diagnosis_glossary, "</p>"),
            .html_df(dt, c("Variable", unname(labels[names(dt)[-1]]))))
 
   # bases
@@ -183,6 +183,9 @@ report_correction <- function(corrected, X, verification = NULL, file = "depprep
   writeLines(enc2utf8(html), file, useBytes = TRUE)
   invisible(file)
 }
+
+# What the main columns of the diagnosis mean (HTML), for the report and step 3 of the app.
+.diagnosis_glossary <- "<i>dependence p</i>: the test of any dependence (Moran's I and its correlogram in space, Ljung-Box in time); <i>range</i>: the distance at which the variogram levels off; <i>nugget / sill</i>: the share of variation without spatial structure; <i>anisotropy ratio</i>: the longest over the shortest range by direction; <i>AR phi</i>: persistence from one time to the next; <i>seasonal strength</i>: the share of variance in the cycle of that period; <i>stability</i>: how often the variable stays in its group over subsamples."
 
 # Readable names of the signature columns, in the order they are shown.
 .diagnosis_columns <- c(

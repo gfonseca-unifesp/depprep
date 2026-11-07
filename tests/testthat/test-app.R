@@ -245,6 +245,29 @@ test_that("the basis of a group is compared with the default of the diagnosis", 
   expect_gt(file.size(f), 1000)
 })
 
+test_that("the guide of step 3 says what the correction will do", {
+  g <- data.frame(variable = c("a", "b", "c"), type = c("isotropic", "isotropic", "none"), group = c("g1", "g1", "none"),
+                  group_type = c("isotropic", "isotropic", "none"), ambiguous = c(FALSE, TRUE, FALSE))
+  class(g) <- c("depprep_grouping", "data.frame"); attr(g, "period") <- c(g1 = NA)
+  sig <- data.frame(variable = c("a", "b", "c"), dependence_p = c(0.001, 0.002, 0.04))
+  x <- depprep:::.diagnosis_guide(g, sig, list(), "spatial")
+  expect_length(x$groups, 1)
+  expect_match(x$groups, "g1 \\(a, b\\): regime isotropic")
+  expect_match(x$centred, "Without dependence: c")
+  expect_match(x$step4, "mode conditional .* scope global")
+  expect_length(x$alerts, 2)
+  expect_match(x$alerts[1], "threshold.*: c")
+  expect_match(x$alerts[2], "Ambiguous.*: b")
+  m <- depprep:::.diagnosis_guide(g, sig, list(g1 = depprep:::.app_menu(trend = TRUE)), "spatial")
+  expect_match(m$groups, "look for trend\\.$")
+  expect_match(m$step4, "scope groups")                       # a menu: bases per group
+  st <- depprep:::.diagnosis_guide(g, data.frame(variable = c("a", "b", "c"), moran_p = 0.001, ljung_p = c(0.001, 0.2, 0.5)), list(), "spatiotemporal")
+  expect_match(st$step4, "conditional_ar")
+  expect_length(st$alerts, 1)                                 # only the ambiguous one: the smaller p decides
+  g$group <- "none"; g$group_type <- g$type <- "none"; g$ambiguous <- FALSE
+  expect_match(depprep:::.diagnosis_guide(g, sig, list(), "spatial")$step4, "only centres")
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),

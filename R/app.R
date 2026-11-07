@@ -294,12 +294,14 @@ run_app <- function(launch.browser = interactive()) {
       vw <- .variogram_view(d$coords, z, formals(diagnose_variables)$detrend_r2)
       f <- vw$fit
       top <- max(c(vw$v$gamma, f$sill), na.rm = TRUE)
-      graphics::plot(vw$v$dist, vw$v$gamma, pch = 19, cex = pt, ylim = c(0, 1.08 * top), xlab = "distance", ylab = "semivariance",
+      # the axis reaches the range of the model when it is not far beyond the lags
+      xmax <- max(c(vw$v$dist, if (is.finite(f$range)) min(f$range * 1.05, 2 * max(vw$v$dist))))
+      graphics::plot(vw$v$dist, vw$v$gamma, pch = 19, cex = pt, xlim = c(0, xmax), ylim = c(0, 1.08 * top), xlab = "distance", ylab = "semivariance",
                      main = paste0("Variogram of ", variable, if (vw$scores) " (normal scores)",
                                    if (vw$detrended) sprintf(" (residuals of the trend surface, R2 = %.2f)", vw$trend_r2)),
                      cex.main = if (vw$detrended) 0.9 else 1)
       if (!is.null(f$fit)) {
-        ln <- gstat::variogramLine(f$fit, maxdist = max(vw$v$dist), n = 200)
+        ln <- gstat::variogramLine(f$fit, maxdist = xmax, n = 200)
         graphics::lines(ln$dist, ln$gamma, lwd = 2, col = "#2a6fb0")
         graphics::abline(h = c(f$nugget, f$sill), lty = c(3, 2), col = "grey40")
         graphics::abline(v = f$range, lty = 2, col = "#c0392b")
@@ -528,6 +530,41 @@ run_app <- function(launch.browser = interactive()) {
   invisible(NULL)
 }
 
+# What the diagnosis means for the correction, in words for the end of step 3: what the
+# basis of each group will look for, the variables that are only centred, the mode and
+# scope step 4 uses by default and why, and the variables worth a second look (flagged as
+# ambiguous, or with a test of dependence close to its threshold).
+.diagnosis_guide <- function(grouping, sig, menus = list(), family) {
+  words <- .basis_words(grouping, menus, family)
+  gs <- setdiff(unique(grouping$group), "none")
+  groups <- vapply(gs, function(g) {
+    i <- which(grouping$group == g)
+    sprintf("%s (%s): regime %s; the basis will look for %s.", g, paste(grouping$variable[i], collapse = ", "),
+            grouping$group_type[i[1]], sub("^(automatic|menu): ", "", words[i[1]]))
+  }, "")
+  none <- grouping$variable[grouping$group == "none"]
+  centred <- if (length(none)) sprintf("Without dependence: %s. In the corrected data they are only centred.", paste(none, collapse = ", "))
+  mode <- .default_mode(family); scope <- .default_scope(mode, family, menus)
+  why_mode <- switch(mode,
+    conditional = "each variable is regressed on the basis and the correlations are those of what is left: the association once the large-scale structure is removed",
+    conditional_ar = "the residuals on the bases are then filtered in time with the AR of each group, because series of sites keep short-term persistence")
+  why_scope <- switch(scope,
+    global = "one basis for all the dependent variables together",
+    groups = "one basis per group, and the union of the two bases for a pair across groups",
+    variables = "the union of the bases of the variables")
+  step4 <- if (!length(gs)) "No variable shows dependence: the correction only centres the data, and R is the raw correlation matrix." else
+    sprintf("Step 4 uses by default the mode %s (%s) and the scope %s (%s). The data matrix X has each variable corrected with its own basis.",
+            mode, why_mode, scope, why_scope)
+  s <- as.data.frame(sig)
+  p <- if (!is.null(s$dependence_p)) s$dependence_p else
+    do.call(pmin, c(lapply(intersect(c("moran_p", "ljung_p"), names(s)), function(k) s[[k]]), na.rm = TRUE))
+  near <- if (length(p)) s$variable[!is.na(p) & p >= 0.01 & p <= 0.10] else character(0)
+  amb <- if (!is.null(grouping$ambiguous)) grouping$variable[grouping$ambiguous %in% TRUE] else character(0)
+  alerts <- c(if (length(near)) sprintf("Test of dependence close to the threshold (p between 0.01 and 0.10): %s. The regime could go either way: look at their plots and change it in the table if needed.", paste(near, collapse = ", ")),
+              if (length(amb)) sprintf("Ambiguous group (low stability over subsamples): %s.", paste(amb, collapse = ", ")))
+  list(groups = unname(groups), centred = centred, step4 = step4, alerts = alerts)
+}
+
 # The menu built in the app (NULL when nothing is ticked).
 .app_menu <- function(trend = FALSE, cycle = FALSE, period = NULL, mem = FALSE, W = "dbmem", time_mem = FALSE,
                       aem = FALSE, direction = 0) {
@@ -726,16 +763,24 @@ run_app <- function(launch.browser = interactive()) {
 
 # --- User interface -------------------------------------------------------------------
 
+# A section of a step that opens and closes (an HTML <details>), with its title always shown.
+.section <- function(title, ..., open = FALSE) {
+  shiny::tags$details(class = "sec", open = if (open) NA, shiny::tags$summary(title), shiny::div(class = "sec-body", ...))
+}
+
 .app_ui <- function() {
   shiny::fluidPage(
     shiny::tags$head(shiny::tags$style(shiny::HTML(paste(
       "body{max-width:1200px;margin:auto}.note{background:#fff4e5;border-left:4px solid #f39c12;padding:.5rem;margin:.5rem 0}",
       ".ok{background:#eef7ee;border-left:4px solid #2e8b57;padding:.5rem;margin:.5rem 0}.help{color:#555;font-size:.95em}",
       "table.diag{border-collapse:collapse;font-size:.9em}table.diag th,table.diag td{padding:.25rem .45rem;border-bottom:1px solid #ddd;vertical-align:top;white-space:nowrap}",
-      "table.diag th{background:#f4f4f4}table.diag tr.changed td{background:#fff4e5}table.diag select,table.diag input{font-size:.95em;padding:1px 4px;height:auto}"))),
+      "details.sec{border:1px solid #ddd;border-radius:4px;margin:.7rem 0;padding:.35rem .8rem}details.sec>summary{font-weight:600;font-size:1.08em;cursor:pointer}.sec-body{margin-top:.5rem}",
+      "table.diag th{background:#f4f4f4}table.diag tr.changed td{background:#fff4e5}table.diag select{min-width:9.5rem}table.diag select,table.diag input{font-size:.95em;padding:1px 4px;height:auto}"))),
       # a row of the diagnosis whose regime was changed in the table is highlighted until applied
       shiny::tags$script(shiny::HTML(
-        "$(document).on('change', 'select.reg-select', function() { $(this).closest('tr').toggleClass('changed', this.value !== this.getAttribute('data-orig')); });"))),
+        "$(document).on('change', 'select.reg-select', function() { $(this).closest('tr').toggleClass('changed', this.value !== this.getAttribute('data-orig')); });",
+        # a plot inside a section that opens is drawn then (Shiny skips hidden outputs)
+        "document.addEventListener('toggle', function(e) { if (e.target.tagName === 'DETAILS' && e.target.open) $(e.target).trigger('shown'); }, true);"))),
     shiny::titlePanel("depprep: dependence-aware preprocessing"),
     shiny::navlistPanel(id = "step", widths = c(2, 10),
       shiny::tabPanel("1. Data",
@@ -755,25 +800,28 @@ run_app <- function(launch.browser = interactive()) {
           c("No" = "no", "Yes" = "yes", "Not sure" = "unsure")),
         shiny::uiOutput("context_msg")),
       shiny::tabPanel("3. Diagnosis",
-        shiny::p(class = "help", "Each variable is diagnosed alone (variogram or ACF), never through its correlations with the others. Variables with similar signatures form a group that shares one basis."),
+        shiny::p(class = "help", "Each variable is diagnosed alone (variogram or ACF), never through its correlations with the others. Variables with similar signatures form a group that shares one basis. Open each section below in turn: what was found, the plots that show why, what you can change, and what it means for the correction."),
         shiny::actionButton("diagnose", "Diagnose"),
-        shiny::div(style = "overflow-x:auto", shiny::uiOutput("signatures")),
-        shiny::uiOutput("regime_buttons"),
-        shiny::downloadButton("dl_diag", "Diagnosis (CSV)"),
-        shiny::h4("Plots of each variable"),
-        shiny::fluidRow(shiny::column(4, shiny::uiOutput("plot_var"), shiny::uiOutput("diag_help"),
-                                      shiny::p(class = "help", "Text size, size and format of the figures: Figures, in step 5.")),
-                        shiny::column(8, .figure_ui("diag_plot", "auto"))),
-        shiny::h4("Menu of structures for a group"),
-        shiny::p(class = "help", "The basis of a group holds the large-scale structures its variables share, and the correction removes them. By default they are chosen automatically from the group's regime. When you know the system (the period of a cycle, the direction of a current), tick the structures it can have: the basis is then built only from them. The data still decide how many terms enter: each term is tested by permutation and the size of the basis is capped (k/n), so a ticked structure the variables do not follow is left out. In space-time, the spatial and the temporal structures ticked are combined (their products)."),
-        shiny::uiOutput("menu_ui"),
-        shiny::strong("Menus set"),
-        shiny::verbatimTextOutput("menus"),
-        shiny::h4("Compare with the default"),
-        shiny::p(class = "help", "Builds the basis of a variable's group twice, as the diagnosis set it and as it is now (after the regimes changed in the table and the menus set), and shows the large-scale part each removes from the variable. The bases are selected by permutation, as in step 4: seconds on small data, minutes on large grids."),
-        shiny::uiOutput("bp_ui"),
-        shiny::div(style = "overflow-x:auto", shiny::tableOutput("bp_table")),
-        shiny::uiOutput("bp_fig")),
+        .section("1. What the diagnosis found", open = TRUE,
+          shiny::div(style = "overflow-x:auto", shiny::uiOutput("signatures")),
+          shiny::uiOutput("regime_buttons"),
+          shiny::downloadButton("dl_diag", "Diagnosis (CSV)"),
+          shiny::tags$details(shiny::tags$summary("How to read the columns"), shiny::p(class = "help", shiny::HTML(.diagnosis_glossary)))),
+        .section("2. Plots of each variable",
+          shiny::fluidRow(shiny::column(4, shiny::uiOutput("plot_var"), shiny::uiOutput("diag_help"),
+                                        shiny::p(class = "help", "Text size, size and format of the figures: Figures, in step 5.")),
+                          shiny::column(8, .figure_ui("diag_plot", "auto")))),
+        .section("3. Structures of a group's basis (menu) and the comparison with the default",
+          shiny::p(class = "help", "The basis of a group holds the large-scale structures its variables share, and the correction removes them. By default they are chosen automatically from the group's regime. When you know the system (the period of a cycle, the direction of a current), tick the structures it can have: the basis is then built only from them. The data still decide how many terms enter: each term is tested by permutation and the size of the basis is capped (k/n), so a ticked structure the variables do not follow is left out. In space-time, the spatial and the temporal structures ticked are combined (their products)."),
+          shiny::uiOutput("menu_ui"),
+          shiny::strong("Menus set"),
+          shiny::verbatimTextOutput("menus"),
+          shiny::h4("Compare with the default"),
+          shiny::p(class = "help", "Builds the basis of a variable's group twice, as the diagnosis set it and as it is now (after the regimes changed in the table and the menus set), and shows the large-scale part each removes from the variable. The bases are selected by permutation, as in step 4: seconds on small data, minutes on large grids."),
+          shiny::uiOutput("bp_ui"),
+          shiny::div(style = "overflow-x:auto", shiny::tableOutput("bp_table")),
+          shiny::uiOutput("bp_fig")),
+        .section("4. What this means for the correction (step 4)", open = TRUE, shiny::uiOutput("guide"))),
       shiny::tabPanel("4. Correction",
         shiny::uiOutput("correct_help"),
         shiny::selectInput("mode", "Mode", c("Default for the data" = "default", "Conditional (residuals on the bases)" = "conditional",
@@ -1050,6 +1098,16 @@ run_app <- function(launch.browser = interactive()) {
     if (!length(rv$menus)) cat("All groups: automatic choice.\n") else
       for (g in names(rv$menus)) cat(sprintf("%s: %s\n   %s\n", g, .menu_words(rv$menus[[g]], input$family), .menu_code(rv$menus[[g]])))
   })
+  output$guide <- shiny::renderUI({
+    if (is.null(rv$grouping) || is.null(rv$sig)) return(shiny::p(class = "help", "Diagnose the variables first."))
+    g <- .diagnosis_guide(rv$grouping, rv$sig, rv$menus, input$family)
+    shiny::tagList(if (length(g$groups)) shiny::tags$ul(lapply(g$groups, shiny::tags$li)),
+                   if (!is.null(g$centred)) shiny::p(g$centred),
+                   shiny::div(class = "ok", g$step4),
+                   lapply(g$alerts, function(a) shiny::div(class = "note", a)),
+                   shiny::actionLink("go4", "Go to step 4: the correction"))
+  })
+  shiny::observeEvent(input$go4, shiny::updateTabsetPanel(session, "step", selected = "4. Correction"))
   output$bp_ui <- shiny::renderUI({
     shiny::req(rv$grouping)
     shiny::fluidRow(shiny::column(4, shiny::selectInput("bp_var", "Variable", rv$grouping$variable, shiny::isolate(input$bp_var))),
