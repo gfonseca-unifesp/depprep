@@ -795,6 +795,9 @@ run_app <- function(launch.browser = interactive()) {
         shiny::radioButtons("technique", "The corrected data are for",
           c("PCA (reads the corrected correlation matrix R)" = "pca", "MDS" = "mds", "k-means" = "kmeans", "SOM" = "som",
             "HDBSCAN" = "hdbscan")),
+        shiny::conditionalPanel("input.technique == 'kmeans' || input.technique == 'som'",
+          shiny::numericInput("k", "Number of groups (classes) the technique looks for", 3, min = 2, max = 20, width = "320px"),
+          shiny::p(class = "help", "k-means and SOM need the number of classes beforehand; the preview of step 5 uses it. HDBSCAN finds it from the data.")),
         shiny::p(class = "help", "MDS, k-means, SOM and HDBSCAN read the corrected data matrix X. Step 5 previews the technique chosen here, before and after the correction."),
         shiny::radioButtons("regions", "Could the classes you look for be regions or periods (contiguous in space or time)?",
           c("No" = "no", "Yes" = "yes", "Not sure" = "unsure")),
@@ -860,7 +863,6 @@ run_app <- function(launch.browser = interactive()) {
         shiny::uiOutput("lisa_ui"),
         shiny::h4("Preview of the technique, before and after"),
         shiny::uiOutput("preview_help"),
-        shiny::numericInput("k", "Number of groups (k-means, SOM)", 3, min = 2, max = 20),
         .figure_ui("preview", "auto")),
       shiny::tabPanel("6. Export",
         shiny::p(class = "help", "Download the results and the R code that reproduces them."),
@@ -1229,8 +1231,8 @@ run_app <- function(launch.browser = interactive()) {
   output$preview_help <- shiny::renderUI(shiny::p(class = "help", switch(input$technique,
     pca = "PCA scores of the observations on the first two axes, raw (axes of the raw correlations) and corrected (axes of the corrected R), coloured by position; the arrows are the variables. A gradient of colour along an axis means the axis follows the position.",
     mds = "MDS of the observations (Euclidean distances of the standardised data), raw and corrected, coloured by position. A gradient of colour means the configuration redraws the map or the time line.",
-    kmeans = "k-means classes of the observations, raw and corrected, drawn where the observations are.",
-    som = "SOM (5 x 5 units, grouped into k classes), raw and corrected, drawn where the observations are.",
+    kmeans = sprintf("k-means classes of the observations (k = %s, set in step 2), raw and corrected, drawn where the observations are.", input$k),
+    som = sprintf("SOM (5 x 5 units, grouped into k = %s classes, set in step 2), raw and corrected, drawn where the observations are.", input$k),
     hdbscan = "HDBSCAN classes of the observations (grey: noise), raw and corrected, drawn where the observations are.")))
   preview <- shiny::reactive({
     shiny::req(rv$cr, !inherits(rv$cr, "error"))

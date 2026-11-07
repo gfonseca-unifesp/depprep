@@ -381,7 +381,13 @@ test_that("the app server loads the example and builds the data", {
     session$setInputs(reg_reset = 1)
     expect_length(rv$overrides, 0)
   })
+  ui <- as.character(depprep:::.app_ui())
   expect_s3_class(depprep:::.app_ui(), "shiny.tag.list")
+  # the number of groups sits with the techniques that need it, in step 2
+  expect_match(ui, "input.technique == &#39;kmeans&#39; || input.technique == &#39;som&#39;", fixed = TRUE)
+  tabs <- strsplit(ui, 'class="tab-pane', fixed = TRUE)[[1]][-1]     # the panes of the steps, not the list of steps
+  expect_match(tabs[grepl('data-value="2. Context"', tabs)], 'id="k"')
+  expect_false(any(grepl('id="k"', tabs[grepl('data-value="5. Verification"', tabs)])))
 })
 
 test_that("the previews and the diagnosis plots of the app accept missing values", {
