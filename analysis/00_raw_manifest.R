@@ -37,7 +37,15 @@ granule_of <- function(path) {
   first <- tryCatch(readLines(path, n = 1, warn = FALSE), error = function(e) "")
   if (length(first) && grepl("^Dataset: ", first)) sub("^Dataset: ", "", first) else basename(path)
 }
+# The MODIS-Aqua L3 names of the OB.DAAC carry no version: the reprocessing of each suite
+# comes from NASA's CMR (granule search by name, provider OB_CLOUD or OB_DAAC), queried on
+# 2026-11-07. Every granule there was last updated before the downloads of 10-11/2026.
+obdaac_version <- c(NSST = "R2019.0", CHL = "R2022.0", IOP = "R2022.0", KD = "R2022.0", PAR = "R2022.0")
 version_of <- function(g) {
+  if (grepl("^AQUA_MODIS\\..*\\.L3m\\.", g)) {
+    v <- obdaac_version[sub(".*\\.L3m\\.[A-Z]+\\.([A-Z]+)\\..*", "\\1", g)]
+    return(if (is.na(v)) "" else unname(v))
+  }
   v <- regmatches(g, regexpr("V0[0-9][A-Z]?|v[0-9]+\\.[0-9]+|R20[0-9]{2}[A-Z]*|\\.06[0-9]\\.|_R[0-9]{5}_", g))
   if (length(v)) gsub("^[._]|[._]$", "", v) else ""
 }
