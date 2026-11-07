@@ -988,7 +988,7 @@ run_app <- function(launch.browser = interactive()) {
       shiny::tags$td(
         shiny::tags$select(id = paste0("reg_", i), class = "form-control reg-select", `data-orig` = ty,
                            lapply(union(ty, types), function(t) shiny::tags$option(value = t, selected = if (t == ty) NA, t))),
-        shiny::conditionalPanel(seasonal, shiny::numericInput(paste0("per_", i), "period", if (is.null(p) || is.na(p)) NA else p, width = "90px")))
+        shiny::conditionalPanel(seasonal, shiny::numericInput(paste0("per_", i), "period", if (is.null(p) || is.na(p)) "" else p, width = "90px")))
     }
     head <- shiny::tags$tr(lapply(names(tab), function(k) shiny::tags$th(if (k %in% names(labels)) labels[[k]] else k)))
     body <- lapply(seq_len(nrow(tab)), function(i) shiny::tags$tr(lapply(names(tab), function(k)
@@ -1051,7 +1051,7 @@ run_app <- function(launch.browser = interactive()) {
           term("mn_trend", "Trend", trend_help),
           if (tm) term("mn_cycle", "Cycle",
             "Sine and cosine waves of one period, such as 12 for an annual cycle in monthly data. For a regular, repeating cycle.",
-            shiny::numericInput("mn_period", "Period, in time steps (empty: taken from the periodogram of the group's variables)", NA, width = "100%")),
+            shiny::numericInput("mn_period", "Period, in time steps (empty: taken from the periodogram of the group's variables)", "", width = "100%")),
           if (tm) term("mn_tmem", "Temporal MEM (Moran's eigenvector maps of time)",
             "Waves along time, from slow to fast, without assuming a period: for persistence and irregular fluctuations at several time scales."),
           if (sp) term("mn_mem", "Spatial MEM (Moran's eigenvector maps)",

@@ -11,6 +11,17 @@
   variable can show spatial dependence.
 * `run_app()` compares two modes of `R` by default in step 4, lists the pairs that differ by
   0.2 or more, and shows the expected time in steps 4 and 5.
+* `run_app()`, step 3: the diagnosis is shown in sections that open and close; the regime
+  of a variable is changed in the table itself; the table says what each group's basis is
+  built from; the variogram shows the model the diagnosis fitted; the basis of a group can
+  be compared with the default (a map or series of the large-scale part each removes); and
+  a guide says what the diagnosis means for the correction. The maps fill their width.
+* `run_app()`: the number of classes of k-means and SOM is set in step 2; step 5 shows the
+  Moran correlograms before and after and the matrix of Delta R, drawn as in the report;
+  step 6 shows the report before it is downloaded.
+* The parallel processes of `correct(cores = )` start without the `.Rprofile` of the working
+  directory and with the libraries of the session, so several processes work in the app
+  opened with `shiny::runGitHub()`.
 
 ## Simulation (stage 9, protocol-v1.3.1)
 
