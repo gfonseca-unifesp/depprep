@@ -68,3 +68,10 @@ test_that(".st_stats separates moving, separable, temporal-only and no dependenc
   expect_gt(non[["moran_p"]], 0.05)
   expect_gt(non[["ljung_p"]], 0.05)
 })
+
+test_that(".max_or_na gives NA without a warning when every value is missing", {
+  expect_equal(depprep:::.max_or_na(c(0.2, NA, 0.5)), 0.5)
+  expect_no_warning(m <- depprep:::.max_or_na(c(NA, NA)))
+  expect_true(is.na(m))
+  expect_true(is.na(depprep:::.max_or_na(c(NaN, NA))))
+})

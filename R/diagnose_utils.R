@@ -63,6 +63,9 @@
 # variograms (Legendre & Legendre 2012, §13.1.1).
 .normal_scores <- function(z) stats::qnorm((rank(z) - 0.5) / length(z))
 .is_count <- function(z) all(is.finite(z)) && all(z >= 0) && all(abs(z - round(z)) < 1e-8) && length(unique(z)) > 2
+# Largest value ignoring NA; NA (not -Inf with a warning) when every value is NA,
+# as for a pair of sites whose series never overlap.
+.max_or_na <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
 
 # gstat::fit.variogram() prints advice when a fit does not converge; those cases are
 # handled as missing values, so the printout is silenced.
@@ -275,7 +278,7 @@
   r_same <- abs(mapply(function(i, j) stats::cor(zm[i, ], zm[j, ], use = cor_use), pairs$i, pairs$j))
   r_lag <- abs(matrix(unlist(mapply(function(i, j) vapply(lags, function(L) lagcor(zm[i, ], zm[j, ], L), 0),
                                     pairs$i, pairs$j, SIMPLIFY = FALSE)), ncol = length(lags), byrow = TRUE))
-  gain <- apply(r_lag, 1, max, na.rm = TRUE) - r_same
+  gain <- apply(r_lag, 1, .max_or_na) - r_same
   ang <- atan2(coords[pairs$i, 2] - coords[pairs$j, 2], coords[pairs$i, 1] - coords[pairs$j, 1]) * 180 / pi
   bin <- (round(ang / 45) %% 8) * 45
   gain_bin <- tapply(gain, bin, mean, na.rm = TRUE)
@@ -285,6 +288,6 @@
     ljung_p = med(tm[, "ljung_p"]),
     period = as.numeric(names(which.max(table(round(tm[, "period"]))))),
     period_strength = med(tm[, "period_strength"]), period_p = med(tm[, "period_p"]), trend_r2 = med(tm[, "trend_r2"]),
-    shift_indicator = max(gain_bin, na.rm = TRUE) - med(gain_bin),
+    shift_indicator = .max_or_na(gain_bin) - med(gain_bin),
     shift_direction = as.numeric(names(gain_bin)[which.max(gain_bin)]))
 }
