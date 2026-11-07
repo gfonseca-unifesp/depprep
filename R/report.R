@@ -99,18 +99,7 @@ report_correction <- function(corrected, X, verification = NULL, file = "depprep
              }, 6, max(3, 0.18 * nrow(vv) + 1), "Autocorrelation of each variable before (grey) and after (blue) the correction."))
     if (!is.null(v$correlograms_before)) {
       show <- utils::head(vv$variable, 12)
-      sec <- c(sec, .svg_figure(function() {
-        nr <- ceiling(length(show) / 3)
-        graphics::par(mfrow = c(nr, 3), mar = c(3.5, 3.5, 1.5, 0.5), mgp = c(2, 0.6, 0), cex = 0.7)
-        for (w in show) {
-          b <- v$correlograms_before[v$correlograms_before$variable == w, ]
-          a <- v$correlograms[v$correlograms$variable == w, ]
-          r <- range(c(b$moran_I, a$moran_I, 0), na.rm = TRUE)
-          graphics::plot(b$distance, b$moran_I, type = "b", pch = 19, col = "grey55", ylim = r, xlab = "distance", ylab = "Moran's I", main = w)
-          graphics::lines(a$distance, a$moran_I, type = "b", pch = 19, col = "#2a6fb0")
-          graphics::abline(h = 0, lty = 3)
-        }
-      }, 7.5, 2.3 * ceiling(length(show) / 3) + 0.3,
+      sec <- c(sec, .svg_figure(function() .draw_correlograms(v, show), 7.5, 2.3 * ceiling(length(show) / 3) + 0.3,
       sprintf("Moran correlograms before (grey) and after (blue) the correction%s: Moran's I by distance class%s.",
               if (length(show) < nrow(vv)) sprintf(", first %d variables", length(show)) else "",
               if (family == "spatiotemporal") ", on the mean of each site" else "")))
@@ -121,15 +110,7 @@ report_correction <- function(corrected, X, verification = NULL, file = "depprep
       esc(ds$kind[i]), ds$pairs[i], num(ds$mean_delta[i], 3), num(ds$mean_abs_delta[i], 3), num(ds$max_abs_delta[i], 3)), "")
     sec <- c(sec, "<h2>How the correlations changed (Delta R)</h2><p>Corrected minus raw correlation, by kind of pair. Large changes within groups are the shared large-scale structure removed.</p>",
              .html_table(c("Pairs", "Number", "Mean change", "Mean |change|", "Largest |change|"), rows),
-             .svg_figure(function() {
-               d <- v$delta_R; p <- ncol(d)
-               graphics::par(mar = c(5, 5, 1, 1))
-               lim <- max(abs(d), 1e-6)
-               graphics::image(seq_len(p), seq_len(p), d[, p:1], zlim = c(-lim, lim), axes = FALSE, xlab = "", ylab = "",
-                               col = grDevices::hcl.colors(41, "Blue-Red 3"))
-               graphics::axis(1, at = seq_len(p), labels = colnames(d), las = 2, cex.axis = 0.6)
-               graphics::axis(2, at = seq_len(p), labels = rev(colnames(d)), las = 1, cex.axis = 0.6)
-             }, 6, 6, sprintf("Delta R, corrected minus raw (blue: lower after the correction; red: higher; scale &plusmn;%s).", num(max(abs(v$delta_R)), 2))))
+             .svg_figure(function() .draw_delta_R(v), 6, 6, sprintf("Delta R, corrected minus raw (blue: lower after the correction; red: higher; scale &plusmn;%s).", num(max(abs(v$delta_R)), 2))))
 
     q3 <- v$q3
     sec <- c(sec, "<h2>Signal at the scale of the basis (Q3)</h2>",
@@ -182,6 +163,40 @@ report_correction <- function(corrected, X, verification = NULL, file = "depprep
             sprintf("<h1>%s</h1>", esc(title)), sec, "</body></html>")
   writeLines(enc2utf8(html), file, useBytes = TRUE)
   invisible(file)
+}
+
+# Moran correlograms of some variables before (grey) and after (blue) the correction, from
+# a verification, in panels of `ncol` columns (the report and step 5 of the app).
+.draw_correlograms <- function(v, variables, cex = 0.7, pt = 1, ncol = 3) {
+  nr <- ceiling(length(variables) / ncol)
+  graphics::par(mfrow = c(nr, ncol), mar = c(3.5, 3.5, 1.5, 0.5), mgp = c(2, 0.6, 0), cex = cex)
+  for (w in variables) {
+    b <- v$correlograms_before[v$correlograms_before$variable == w, ]
+    a <- v$correlograms[v$correlograms$variable == w, ]
+    r <- range(c(b$moran_I, a$moran_I, 0), na.rm = TRUE)
+    graphics::plot(b$distance, b$moran_I, type = "b", pch = 19, cex = pt, col = "grey55", ylim = r, xlab = "distance", ylab = "Moran's I", main = w)
+    graphics::lines(a$distance, a$moran_I, type = "b", pch = 19, cex = pt, col = "#2a6fb0")
+    graphics::abline(h = 0, lty = 3)
+  }
+  invisible(NULL)
+}
+
+# The matrix of Delta R (corrected minus raw correlation), blue where the correlation fell
+# and red where it rose; with `values`, the change written in each cell.
+.draw_delta_R <- function(v, cex = 1, values = FALSE, axis_cex = 0.6) {
+  d <- v$delta_R; p <- ncol(d)
+  graphics::par(mar = c(5, 5, 1, 1), cex = cex)
+  lim <- max(abs(d), 1e-6)
+  graphics::image(seq_len(p), seq_len(p), d[, p:1], zlim = c(-lim, lim), axes = FALSE, xlab = "", ylab = "",
+                  col = grDevices::hcl.colors(41, "Blue-Red 3"))
+  graphics::axis(1, at = seq_len(p), labels = colnames(d), las = 2, cex.axis = axis_cex)
+  graphics::axis(2, at = seq_len(p), labels = rev(colnames(d)), las = 1, cex.axis = axis_cex)
+  if (values) {
+    xy <- expand.grid(i = seq_len(p), j = seq_len(p))
+    val <- d[cbind(xy$i, p + 1 - xy$j)]
+    graphics::text(xy$i, xy$j, ifelse(xy$i == p + 1 - xy$j, "", formatC(val, format = "f", digits = 2)), cex = 0.7 * axis_cex / 0.6)
+  }
+  invisible(NULL)
 }
 
 # What the main columns of the diagnosis mean (HTML), for the report and step 3 of the app.

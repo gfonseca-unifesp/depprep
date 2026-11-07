@@ -858,8 +858,11 @@ run_app <- function(launch.browser = interactive()) {
         shiny::div(style = "overflow-x:auto", shiny::tableOutput("before_after")),
         shiny::h4("Autocorrelation of each variable before and after"),
         .figure_ui("autocor_plot", 320),
+        shiny::uiOutput("corr_ui"),
         shiny::h4("How the correlations changed (Delta R)"),
+        shiny::p(class = "help", "Corrected minus raw correlation, by kind of pair, and for each pair in the matrix: blue where the correlation fell after the correction, red where it rose. Large changes within a group are the shared large-scale structure the basis removed."),
         shiny::tableOutput("delta"),
+        .figure_ui("delta_plot", "auto"),
         shiny::uiOutput("lisa_ui"),
         shiny::h4("Preview of the technique, before and after"),
         shiny::uiOutput("preview_help"),
@@ -1228,6 +1231,24 @@ run_app <- function(launch.browser = interactive()) {
     shiny::req(rv$v)
     .draw_autocor(rv$v$variables, cex, pt)
   })
+  output$corr_ui <- shiny::renderUI({
+    shiny::req(rv$v, !is.null(rv$v$correlograms_before))
+    vv <- rv$v$variables
+    first <- utils::head(vv$variable[order(-abs(vv$autocor_before))], 3)
+    shiny::tagList(shiny::h4("Moran correlograms before and after"),
+      shiny::p(class = "help", sprintf("Moran's I by distance class%s, before (grey) and after (blue) the correction: the correction worked where the blue line lies near zero at the short distances. Chosen at first: the variables with the most autocorrelation before.",
+                                       if (input$family == "spatiotemporal") ", on the mean of each site" else "")),
+      shiny::selectizeInput("cvars", "Variables (up to 9)", vv$variable, first, multiple = TRUE, options = list(maxItems = 9)),
+      .figure_ui("corr_plot", "auto"))
+  })
+  figure("corr_plot", function() "moran_correlograms_before_after", function(cex, pt) {
+    shiny::req(rv$v, !is.null(rv$v$correlograms_before), length(input$cvars) > 0)
+    .draw_correlograms(rv$v, input$cvars, cex = cex, pt = pt, ncol = min(3, length(input$cvars)))
+  }, height = function(w) 280 * ceiling(max(1, length(input$cvars)) / 3))
+  figure("delta_plot", function() "delta_R", function(cex, pt) {
+    shiny::req(rv$v)
+    .draw_delta_R(rv$v, cex = cex, values = ncol(rv$v$delta_R) <= 15, axis_cex = 0.85)
+  }, height = function(w) as.integer(min(w, 650)))
   output$preview_help <- shiny::renderUI(shiny::p(class = "help", switch(input$technique,
     pca = "PCA scores of the observations on the first two axes, raw (axes of the raw correlations) and corrected (axes of the corrected R), coloured by position; the arrows are the variables. A gradient of colour along an axis means the axis follows the position.",
     mds = "MDS of the observations (Euclidean distances of the standardised data), raw and corrected, coloured by position. A gradient of colour means the configuration redraws the map or the time line.",

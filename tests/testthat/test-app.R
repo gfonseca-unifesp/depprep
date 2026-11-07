@@ -268,6 +268,19 @@ test_that("the guide of step 3 says what the correction will do", {
   expect_match(depprep:::.diagnosis_guide(g, sig, list(), "spatial")$step4, "only centres")
 })
 
+test_that("the Moran correlograms and the matrix of Delta R are drawn for the app and the report", {
+  g <- sim_groups(sim_group("long", 3, "matern", range = 0.5), sim_group("none", 2, "none"))
+  s <- sim_spatial(120, g, seed = 2)
+  cr <- correct(s, group_regimes(diagnose_variables(s, nsim = 99)))
+  v <- verify(cr, s$X, coords = s$coords, nperm = 49)
+  f <- tempfile(fileext = ".png")
+  depprep:::.save_figure(f, function() depprep:::.draw_correlograms(v, v$variables$variable[1:2], ncol = 2), "png")
+  expect_gt(file.size(f), 1000)
+  depprep:::.save_figure(f, function() depprep:::.draw_delta_R(v, values = TRUE, axis_cex = 0.85), "png")
+  expect_gt(file.size(f), 1000)
+  expect_equal(dim(v$delta_R), c(5L, 5L))
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),
