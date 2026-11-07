@@ -372,6 +372,31 @@ run_app <- function(launch.browser = interactive()) {
   grouping
 }
 
+# Apply the regimes chosen in the table of the diagnosis. `edits` has, for each variable,
+# the regime chosen (`type`) and its period (NA unless seasonal). Rows that keep their
+# regime (and period) are left alone; the others are changed with .override_regime(), one
+# call per regime. Returns the new grouping and the changes, in the form the R code of the
+# app replays (`rv$overrides`).
+.apply_regime_edits <- function(grouping, edits) {
+  i <- match(edits$variable, grouping$variable)
+  if (anyNA(i)) stop("Unknown variable: ", paste(edits$variable[is.na(i)], collapse = ", "), call. = FALSE)
+  seasonal <- edits$type %in% c("seasonal", "separable_seasonal")
+  old_period <- unname(attr(grouping, "period")[grouping$group[i]])
+  if (is.null(old_period)) old_period <- rep(NA_real_, length(i))
+  changed <- edits$type != grouping$type[i] | (seasonal & !is.na(edits$period) & (is.na(old_period) | edits$period != old_period))
+  ch <- edits[changed, , drop = FALSE]
+  changes <- list()
+  for (ty in unique(ch$type)) {
+    rows <- ch[ch$type == ty, , drop = FALSE]
+    per <- unique(stats::na.omit(rows$period))
+    if (length(per) > 1) stop("Give one period to all the variables made ", ty, " by hand.", call. = FALSE)
+    per <- if (length(per)) per else NULL
+    grouping <- .override_regime(grouping, rows$variable, ty, per)
+    changes <- c(changes, list(list(variables = rows$variable, type = ty, period = per)))
+  }
+  list(grouping = grouping, changes = changes)
+}
+
 # The menu built in the app (NULL when nothing is ticked).
 .app_menu <- function(trend = FALSE, cycle = FALSE, period = NULL, mem = FALSE, W = "dbmem", time_mem = FALSE,
                       aem = FALSE, direction = 0) {
@@ -574,7 +599,12 @@ run_app <- function(launch.browser = interactive()) {
   shiny::fluidPage(
     shiny::tags$head(shiny::tags$style(shiny::HTML(paste(
       "body{max-width:1200px;margin:auto}.note{background:#fff4e5;border-left:4px solid #f39c12;padding:.5rem;margin:.5rem 0}",
-      ".ok{background:#eef7ee;border-left:4px solid #2e8b57;padding:.5rem;margin:.5rem 0}.help{color:#555;font-size:.95em}")))),
+      ".ok{background:#eef7ee;border-left:4px solid #2e8b57;padding:.5rem;margin:.5rem 0}.help{color:#555;font-size:.95em}",
+      "table.diag{border-collapse:collapse;font-size:.9em}table.diag th,table.diag td{padding:.25rem .45rem;border-bottom:1px solid #ddd;vertical-align:top;white-space:nowrap}",
+      "table.diag th{background:#f4f4f4}table.diag tr.changed td{background:#fff4e5}table.diag select,table.diag input{font-size:.95em;padding:1px 4px;height:auto}"))),
+      # a row of the diagnosis whose regime was changed in the table is highlighted until applied
+      shiny::tags$script(shiny::HTML(
+        "$(document).on('change', 'select.reg-select', function() { $(this).closest('tr').toggleClass('changed', this.value !== this.getAttribute('data-orig')); });"))),
     shiny::titlePanel("depprep: dependence-aware preprocessing"),
     shiny::navlistPanel(id = "step", widths = c(2, 10),
       shiny::tabPanel("1. Data",
@@ -596,14 +626,13 @@ run_app <- function(launch.browser = interactive()) {
       shiny::tabPanel("3. Diagnosis",
         shiny::p(class = "help", "Each variable is diagnosed alone (variogram or ACF), never through its correlations with the others. Variables with similar signatures form a group that shares one basis."),
         shiny::actionButton("diagnose", "Diagnose"),
-        shiny::div(style = "overflow-x:auto", shiny::tableOutput("signatures")),
+        shiny::div(style = "overflow-x:auto", shiny::uiOutput("signatures")),
+        shiny::uiOutput("regime_buttons"),
         shiny::downloadButton("dl_diag", "Diagnosis (CSV)"),
         shiny::h4("Plots of each variable"),
         shiny::fluidRow(shiny::column(4, shiny::uiOutput("plot_var"), shiny::uiOutput("diag_help"),
                                       shiny::p(class = "help", "Text size, size and format of the figures: Figures, in step 5.")),
                         shiny::column(8, .figure_ui("diag_plot", 360))),
-        shiny::h4("Change a regime by hand"),
-        shiny::uiOutput("override_ui"),
         shiny::h4("Menu of structures for a group"),
         shiny::p(class = "help", "The basis of a group holds the large-scale structures its variables share, and the correction removes them. By default they are chosen automatically from the group's regime. When you know the system (the period of a cycle, the direction of a current), tick the structures it can have: the basis is then built only from them. The data still decide how many terms enter: each term is tested by permutation and the size of the basis is capped (k/n), so a ticked structure the variables do not follow is left out. In space-time, the spatial and the temporal structures ticked are combined (their products)."),
         shiny::uiOutput("menu_ui"),
@@ -730,9 +759,55 @@ run_app <- function(launch.browser = interactive()) {
       rv$overrides <- list(); rv$menus <- list(); rv$cr <- NULL; rv$v <- NULL
     })
   })
-  output$signatures <- shiny::renderTable({
+  # the table of the diagnosis, with the regime of each variable as a choice: changes are
+  # highlighted and take effect with "Apply the changes"
+  diag_rows <- shiny::reactive({ shiny::req(rv$grouping, rv$sig); diagnosis_table(rv$sig, rv$grouping)$variable })
+  output$signatures <- shiny::renderUI({
     shiny::req(rv$grouping, rv$sig)
-    .format_table(diagnosis_table(rv$sig, rv$grouping))
+    tab <- .format_table(diagnosis_table(rv$sig, rv$grouping))
+    labels <- c(variable = "Variable", type = "Regime", group = "Group", stability = "Stability", ambiguous = "Ambiguous", .diagnosis_columns)
+    types <- types_of(input$family)
+    per <- attr(rv$grouping, "period")
+    regime_cell <- function(i) {
+      j <- match(tab$variable[i], rv$grouping$variable)
+      ty <- rv$grouping$type[j]
+      p <- if (is.null(per)) NA else unname(per[rv$grouping$group[j]])
+      seasonal <- sprintf("input.reg_%d == 'seasonal' || input.reg_%d == 'separable_seasonal'", i, i)
+      shiny::tags$td(
+        shiny::tags$select(id = paste0("reg_", i), class = "form-control reg-select", `data-orig` = ty,
+                           lapply(union(ty, types), function(t) shiny::tags$option(value = t, selected = if (t == ty) NA, t))),
+        shiny::conditionalPanel(seasonal, shiny::numericInput(paste0("per_", i), "period", if (is.null(p) || is.na(p)) NA else p, width = "90px")))
+    }
+    head <- shiny::tags$tr(lapply(names(tab), function(k) shiny::tags$th(if (k %in% names(labels)) labels[[k]] else k)))
+    body <- lapply(seq_len(nrow(tab)), function(i) shiny::tags$tr(lapply(names(tab), function(k)
+      if (k == "type") regime_cell(i) else shiny::tags$td(tab[[k]][i]))))
+    shiny::tags$table(class = "diag", shiny::tags$thead(head), shiny::tags$tbody(body))
+  })
+  output$regime_buttons <- shiny::renderUI({
+    shiny::req(rv$grouping)
+    shiny::div(style = "margin:.5rem 0", shiny::actionButton("reg_apply", "Apply the changes of regime"),
+               shiny::actionButton("reg_reset", "Back to the diagnosis"),
+               shiny::span(class = "help", " Change the regime of a variable in the table when its plots or what you know of the system say otherwise; the changed rows are highlighted until applied."))
+  })
+  shiny::observeEvent(input$reg_apply, {
+    v <- diag_rows()
+    edits <- data.frame(variable = v, stringsAsFactors = FALSE,
+                        type = vapply(seq_along(v), function(i) { x <- input[[paste0("reg_", i)]]; if (is.null(x)) rv$grouping$type[match(v[i], rv$grouping$variable)] else x }, ""),
+                        period = vapply(seq_along(v), function(i) { x <- input[[paste0("per_", i)]]; if (is.numeric(x) && length(x) == 1) x else NA_real_ }, 0))
+    res <- tryCatch(.apply_regime_edits(rv$grouping, edits), error = function(e) e)
+    if (inherits(res, "error")) { shiny::showNotification(conditionMessage(res), type = "error"); return() }
+    if (!length(res$changes)) { shiny::showNotification("No regime was changed."); return() }
+    rv$grouping <- res$grouping
+    rv$overrides <- c(rv$overrides, res$changes)
+    rv$menus <- rv$menus[names(rv$menus) %in% rv$grouping$group]
+    rv$cr <- NULL; rv$v <- NULL; rv$other <- NULL
+  })
+  shiny::observeEvent(input$reg_reset, {
+    shiny::req(rv$sig)
+    rv$grouping <- group_regimes(rv$sig)
+    rv$overrides <- list()
+    rv$menus <- rv$menus[names(rv$menus) %in% rv$grouping$group]
+    rv$cr <- NULL; rv$v <- NULL; rv$other <- NULL
   })
   output$plot_var <- shiny::renderUI({
     shiny::req(input$variables)
@@ -746,21 +821,6 @@ run_app <- function(launch.browser = interactive()) {
   })
   types_of <- function(f) switch(f, spatial = c("isotropic", "anisotropic", "none"), temporal = c("ar", "seasonal", "trend", "none"),
     spatiotemporal = c("temporal_common", "spatial_only", "moving", "separable_seasonal", "separable_ar1", "none"))
-  output$override_ui <- shiny::renderUI({
-    shiny::req(rv$grouping)
-    shiny::fluidRow(shiny::column(4, shiny::selectizeInput("ov_vars", "Variables", rv$grouping$variable, multiple = TRUE)),
-                shiny::column(3, shiny::selectInput("ov_type", "New regime", types_of(input$family))),
-                shiny::column(2, shiny::numericInput("ov_period", "Period (seasonal)", NA)),
-                shiny::column(2, shiny::br(), shiny::actionButton("ov_apply", "Apply")))
-  })
-  shiny::observeEvent(input$ov_apply, {
-    shiny::req(rv$grouping, input$ov_vars)
-    per <- if (is.na(input$ov_period)) NULL else input$ov_period
-    g <- tryCatch(.override_regime(rv$grouping, input$ov_vars, input$ov_type, per), error = function(e) e)
-    if (inherits(g, "error")) { shiny::showNotification(conditionMessage(g), type = "error"); return() }
-    rv$grouping <- g
-    rv$overrides <- c(rv$overrides, list(list(variables = input$ov_vars, type = input$ov_type, period = per)))
-  })
   output$menu_ui <- shiny::renderUI({
     shiny::req(rv$grouping)
     gs <- setdiff(unique(rv$grouping$group), "none")

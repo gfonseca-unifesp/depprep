@@ -142,6 +142,29 @@ test_that("regimes changed by hand and menus built in the app", {
   expect_equal(depprep:::.menu_code(m), "basis_menu(term_trend(), term_mem(W = \"gab\"), term_aem(direction = 30))")
 })
 
+test_that("the regimes chosen in the table of the diagnosis are applied once, by regime", {
+  g <- data.frame(variable = c("a", "b", "c", "d"), type = c("ar", "ar", "seasonal", "none"),
+                  group = c("g1", "g1", "g2", "none"), group_type = c("ar", "ar", "seasonal", "none"))
+  class(g) <- c("depprep_grouping", "data.frame"); attr(g, "period") <- c(g1 = NA, g2 = 12)
+  same <- data.frame(variable = g$variable, type = g$type, period = c(NA, NA, 12, NA))
+  r <- depprep:::.apply_regime_edits(g, same)
+  expect_identical(r$grouping, g)
+  expect_length(r$changes, 0)
+  ed <- same; ed$type[c(1, 4)] <- c("none", "trend")
+  r <- depprep:::.apply_regime_edits(g, ed)
+  expect_equal(r$grouping$group, c("none", "g1", "g2", "manual_trend"))
+  expect_equal(vapply(r$changes, `[[`, "", "type"), c("none", "trend"))
+  ed <- same; ed$period[3] <- 6                         # a new period of a seasonal variable
+  r <- depprep:::.apply_regime_edits(g, ed)
+  expect_equal(r$grouping$group[3], "manual_seasonal")
+  expect_equal(unname(attr(r$grouping, "period")["manual_seasonal"]), 6)
+  ed <- same; ed$type[1:2] <- "seasonal"; ed$period[1:2] <- c(12, 6)
+  expect_error(depprep:::.apply_regime_edits(g, ed), "one period")
+  ed$period[2] <- 12
+  expect_equal(depprep:::.apply_regime_edits(g, ed)$changes[[1]]$variables, c("a", "b", "c")[1:2])
+  expect_error(depprep:::.apply_regime_edits(g, data.frame(variable = "z", type = "none", period = NA)), "Unknown variable")
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),
@@ -245,6 +268,15 @@ test_that("the app server loads the example and builds the data", {
     expect_equal(settings()$mode, "conditional")
     session$setInputs(mode = "whiten")                # step 4 can still choose another mode
     expect_equal(settings()$mode, "whiten")
+    session$setInputs(diagnose = 1)
+    v <- diag_rows()
+    expect_length(v, 10)
+    expect_match(as.character(output$signatures$html), "reg-select")
+    session$setInputs(reg_1 = "none", reg_apply = 1)   # a regime changed in the table
+    expect_equal(rv$grouping$group[match(v[1], rv$grouping$variable)], "none")
+    expect_length(rv$overrides, 1)
+    session$setInputs(reg_reset = 1)
+    expect_length(rv$overrides, 0)
   })
   expect_s3_class(depprep:::.app_ui(), "shiny.tag.list")
 })
