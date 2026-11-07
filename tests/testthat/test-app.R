@@ -165,6 +165,20 @@ test_that("the regimes chosen in the table of the diagnosis are applied once, by
   expect_error(depprep:::.apply_regime_edits(g, data.frame(variable = "z", type = "none", period = NA)), "Unknown variable")
 })
 
+test_that("the structures of each group's basis are put in words for the table", {
+  g <- data.frame(variable = c("a", "b", "c"), type = c("isotropic", "isotropic", "none"), group = c("g1", "g1", "none"),
+                  group_type = c("isotropic", "isotropic", "none"))
+  class(g) <- c("depprep_grouping", "data.frame"); attr(g, "period") <- c(g1 = NA)
+  w <- depprep:::.basis_words(g, list(), "spatial")
+  expect_match(w[1], "^automatic: ")
+  expect_equal(w[1], w[2])
+  expect_equal(w[3], "none: only centred")
+  m <- depprep:::.basis_words(g, list(g1 = depprep:::.app_menu(trend = TRUE)), "spatial")
+  expect_equal(m[1], "menu: trend")
+  gt <- g; gt$type[1:2] <- gt$group_type[1:2] <- "seasonal"; attr(gt, "period") <- c(g1 = 12)
+  expect_match(depprep:::.basis_words(gt, list(), "temporal")[1], "12")
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),

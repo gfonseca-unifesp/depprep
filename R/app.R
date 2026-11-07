@@ -397,6 +397,21 @@ run_app <- function(launch.browser = interactive()) {
   list(grouping = grouping, changes = changes)
 }
 
+# What the basis of each variable's group will be built from, in words, for the table of
+# the diagnosis: nothing for a variable without dependence (it is only centred), the menu
+# set for its group, or the automatic choice of its regime.
+.basis_words <- function(grouping, menus = list(), family) {
+  per <- attr(grouping, "period")
+  vapply(seq_len(nrow(grouping)), function(i) {
+    g <- grouping$group[i]
+    if (g == "none") return("none: only centred")
+    if (!is.null(menus[[g]])) return(paste("menu:", .menu_words(menus[[g]], family)))
+    p <- if (is.null(per) || is.na(per[g])) NULL else unname(per[g])
+    paste("automatic:", tryCatch(.menu_words(.menu_of_type(grouping$group_type[i], p), family),
+                                 error = function(e) "the structures of its regime"))
+  }, "")
+}
+
 # The menu built in the app (NULL when nothing is ticked).
 .app_menu <- function(trend = FALSE, cycle = FALSE, period = NULL, mem = FALSE, W = "dbmem", time_mem = FALSE,
                       aem = FALSE, direction = 0) {
@@ -765,7 +780,12 @@ run_app <- function(launch.browser = interactive()) {
   output$signatures <- shiny::renderUI({
     shiny::req(rv$grouping, rv$sig)
     tab <- .format_table(diagnosis_table(rv$sig, rv$grouping))
-    labels <- c(variable = "Variable", type = "Regime", group = "Group", stability = "Stability", ambiguous = "Ambiguous", .diagnosis_columns)
+    # what the basis of each group is built from: changes as soon as a menu is set below
+    basis <- .basis_words(rv$grouping, rv$menus, input$family)[match(tab$variable, rv$grouping$variable)]
+    at <- match("group", names(tab))
+    tab <- data.frame(tab[seq_len(at)], basis = basis, tab[-seq_len(at)], check.names = FALSE, stringsAsFactors = FALSE)
+    labels <- c(variable = "Variable", type = "Regime", group = "Group", basis = "Structures of the basis", stability = "Stability",
+                ambiguous = "Ambiguous", .diagnosis_columns)
     types <- types_of(input$family)
     per <- attr(rv$grouping, "period")
     regime_cell <- function(i) {
