@@ -18,7 +18,7 @@ one <- function(lab, r) {
   sc <- pilot_scenarios[pilot_scenarios$label == lab, ]
   seed <- 7800L + 1000L * sc$id + r
   s <- simulate(sc, seed, sc$truth)
-  gr <- group_regimes(diagnose_variables(s, nsim = 99))
+  gr <- group_regimes(diagnose_variables(s, nsim = 199))  # space-time needs nsim >= 120
   cr <- correct(s, gr, mode = "whiten", seed = seed)
   grp <- cr$group; X <- s$X; colnames(X) <- colnames(cr$R)
   fam <- s$family
