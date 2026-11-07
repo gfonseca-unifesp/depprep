@@ -118,6 +118,17 @@ run_app <- function(launch.browser = interactive()) {
   shiny::tagList(shiny::plotOutput(id, height = height), shiny::downloadButton(paste0("dl_", id), "Download figure"))
 }
 
+# Height in pixels of a map drawn with asp = 1, so that it fills the width it has instead
+# of leaving blank bands: `width` is the width of the output, `panels` the maps side by
+# side, `mar` the margins of each (in lines; a line is about 14.4 px at text size `cex`).
+.map_height <- function(coords, width, panels = 1L, mar = c(4.2, 4.2, 2.5, 1), cex = 1, lo = 220, hi = 800) {
+  r <- apply(as.matrix(coords), 2, function(v) diff(range(v, na.rm = TRUE)))
+  ratio <- if (is.finite(r[1]) && r[1] > 0 && is.finite(r[2])) r[2] / r[1] else 1
+  line <- 14.4 * cex
+  w <- max(50, width / panels - (mar[2] + mar[4]) * line)
+  as.integer(round(min(hi, max(lo, w * ratio + (mar[1] + mar[3]) * line))))
+}
+
 # Names of the two coordinate columns, for the axes.
 .axis_names <- function(m) { n <- colnames(m); if (is.null(n)) c("x", "y") else n }
 
@@ -647,7 +658,7 @@ run_app <- function(launch.browser = interactive()) {
         shiny::h4("Plots of each variable"),
         shiny::fluidRow(shiny::column(4, shiny::uiOutput("plot_var"), shiny::uiOutput("diag_help"),
                                       shiny::p(class = "help", "Text size, size and format of the figures: Figures, in step 5.")),
-                        shiny::column(8, .figure_ui("diag_plot", 360))),
+                        shiny::column(8, .figure_ui("diag_plot", "auto"))),
         shiny::h4("Menu of structures for a group"),
         shiny::p(class = "help", "The basis of a group holds the large-scale structures its variables share, and the correction removes them. By default they are chosen automatically from the group's regime. When you know the system (the period of a cycle, the direction of a current), tick the structures it can have: the basis is then built only from them. The data still decide how many terms enter: each term is tested by permutation and the size of the basis is capped (k/n), so a ticked structure the variables do not follow is left out. In space-time, the spatial and the temporal structures ticked are combined (their products)."),
         shiny::uiOutput("menu_ui"),
@@ -692,7 +703,7 @@ run_app <- function(launch.browser = interactive()) {
         shiny::h4("Preview of the technique, before and after"),
         shiny::uiOutput("preview_help"),
         shiny::numericInput("k", "Number of groups (k-means, SOM)", 3, min = 2, max = 20),
-        .figure_ui("preview", 420)),
+        .figure_ui("preview", "auto")),
       shiny::tabPanel("6. Export",
         shiny::p(class = "help", "Download the results and the R code that reproduces them."),
         shiny::downloadButton("dl_x", "Corrected data (CSV)"),
@@ -758,11 +769,25 @@ run_app <- function(launch.browser = interactive()) {
     shiny::tagList(out)
   })
   # a figure on screen and its download, drawn by the same function of text and point size
-  figure <- function(id, name, draw) {
-    output[[id]] <- shiny::renderPlot(draw(input$fig_cex, input$fig_pt))
+  # `height`, when given, is a function of the width of the output (maps fill their width)
+  figure <- function(id, name, draw, height = NULL) {
+    output[[id]] <- if (is.null(height)) shiny::renderPlot(draw(input$fig_cex, input$fig_pt)) else
+      shiny::renderPlot(draw(input$fig_cex, input$fig_pt), height = function() {
+        w <- session$clientData[[paste0("output_", id, "_width")]]
+        height(if (is.null(w) || !is.numeric(w)) 800 else w)
+      })
     output[[paste0("dl_", id)]] <- shiny::downloadHandler(
       function() paste0(name(), ".", input$fig_fmt),
       function(f) .save_figure(f, function() draw(input$fig_cex, input$fig_pt), input$fig_fmt, input$fig_w, input$fig_h, input$fig_dpi))
+  }
+  # the height of a figure that is a map (`map` holds the arguments of .map_height(), or
+  # NULL when the figure is not a map this time), else `fixed` pixels
+  map_or <- function(w, fixed, map) {
+    if (is.null(map)) return(fixed)
+    d <- tryCatch(dat(), error = function(e) NULL)
+    if (is.null(d) || is.null(d$coords)) return(fixed)
+    cex <- if (is.numeric(input$fig_cex)) input$fig_cex else 1
+    do.call(.map_height, c(list(d$coords, w, cex = cex), map))
   }
   pos_args <- function(d) switch(d$family, spatial = list(coords = d$coords), temporal = list(time = d$time),
                                  spatiotemporal = list(coords = d$coords, index = d$index))
@@ -838,7 +863,7 @@ run_app <- function(launch.browser = interactive()) {
   figure("diag_plot", function() paste0("diagnosis_", input$pwhat, "_", input$pvar), function(cex, pt) {
     d <- dat(); shiny::req(input$pvar %in% colnames(d$X), input$pwhat %in% .diagnosis_plots(d$family))
     .draw_diagnosis(d, input$pvar, cex, pt, input$pwhat)
-  })
+  }, height = function(w) map_or(w, 360, if (identical(input$pwhat, "map")) list(mar = c(4.2, 4.2, 2.5, 7))))
   types_of <- function(f) switch(f, spatial = c("isotropic", "anisotropic", "none"), temporal = c("ar", "seasonal", "trend", "none"),
     spatiotemporal = c("temporal_common", "spatial_only", "moving", "separable_seasonal", "separable_ar1", "none"))
   output$menu_ui <- shiny::renderUI({
@@ -870,7 +895,7 @@ run_app <- function(launch.browser = interactive()) {
             "Patterns that spread one way only: upstream sites influence downstream ones, not the reverse. For a current, a river plume or wind transport. Built on the Delaunay graph, oriented by the direction.",
             shiny::numericInput("mn_dir", "Direction the process flows toward, in degrees counter-clockwise from east (0 east, 90 north, 180 west, 270 south)", 0, width = "100%"),
             shiny::uiOutput("mn_dir_help"))),
-        if (sp) shiny::column(6, .figure_ui("menu_graph", 380),
+        if (sp) shiny::column(6, .figure_ui("menu_graph", "auto"),
           shiny::p(class = "help", "The sites and the links of the graph chosen for the spatial MEM (the Delaunay graph when only the directional maps are ticked). With the directional maps ticked, the red arrow is the way the process flows."))),
       shiny::actionButton("mn_apply", "Set the menu of this group"), shiny::actionButton("mn_clear", "Back to automatic"))
   })
@@ -902,7 +927,7 @@ run_app <- function(launch.browser = interactive()) {
     d <- dat(); shiny::req(d$family != "temporal", input$mn_W)
     .draw_menu_graph(d$coords, if (isTRUE(input$mn_mem) || !isTRUE(input$mn_aem)) input$mn_W else "del",
                      if (isTRUE(input$mn_aem)) input$mn_dir, cex, pt)
-  })
+  }, height = function(w) map_or(w, 380, list()))
   shiny::observeEvent(input$mn_apply, {
     m <- tryCatch(.app_menu(trend = isTRUE(input$mn_trend), cycle = isTRUE(input$mn_cycle), period = input$mn_period, mem = isTRUE(input$mn_mem),
                             W = if (is.null(input$mn_W)) "dbmem" else input$mn_W, time_mem = isTRUE(input$mn_tmem), aem = isTRUE(input$mn_aem),
@@ -1002,12 +1027,12 @@ run_app <- function(launch.browser = interactive()) {
     shiny::tagList(shiny::h4("Local structure before and after (LISA)"),
                    shiny::selectInput("lvar", "Variable", rv$v$variables$variable,
                                       rv$v$variables$variable[which.max(rv$v$variables$lisa_share_before)]),
-                   .figure_ui("lisa_plot", 360))
+                   .figure_ui("lisa_plot", "auto"))
   })
   figure("lisa_plot", function() paste0("lisa_", input$lvar), function(cex, pt) {
     shiny::req(rv$v, !is.null(rv$v$lisa), input$lvar)
     .draw_lisa(rv$v, input$lvar, dat()$coords, cex, pt)
-  })
+  }, height = function(w) map_or(w, 360, list(panels = 2)))
   figure("autocor_plot", function() "autocorrelation_before_after", function(cex, pt) {
     shiny::req(rv$v)
     .draw_autocor(rv$v$variables, cex, pt)
@@ -1025,7 +1050,8 @@ run_app <- function(launch.browser = interactive()) {
   figure("preview", function() paste0("preview_", input$technique), function(cex, pt) {
     d <- dat()
     .draw_preview(preview(), d$family, d$coords, d$time, d$index, cex, pt)
-  })
+  }, height = function(w) map_or(w, 420, if (input$technique %in% c("kmeans", "som", "hdbscan") && input$family != "temporal")
+                                          list(panels = 2, mar = c(4.2, 4.2, 3.2, 1.5))))
   output$dl_x <- shiny::downloadHandler("corrected_data.csv", function(f) utils::write.csv(rv$cr$X, f, row.names = FALSE))
   output$dl_r <- shiny::downloadHandler("corrected_R.csv", function(f) utils::write.csv(rv$cr$R, f))
   output$dl_report <- shiny::downloadHandler("depprep_report.html", function(f) {

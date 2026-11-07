@@ -179,6 +179,18 @@ test_that("the structures of each group's basis are put in words for the table",
   expect_match(depprep:::.basis_words(gt, list(), "temporal")[1], "12")
 })
 
+test_that("a map gets the height that fills its width", {
+  sq <- cbind(c(0, 1), c(0, 1)); wide <- cbind(c(0, 4), c(0, 1)); tall <- cbind(c(0, 1), c(0, 4))
+  h <- depprep:::.map_height(sq, 600, mar = c(0, 0, 0, 0), lo = 0, hi = 1e4)
+  expect_equal(h, 600L)
+  expect_equal(depprep:::.map_height(wide, 600, mar = c(0, 0, 0, 0), lo = 0, hi = 1e4), 150L)
+  expect_equal(depprep:::.map_height(sq, 600, panels = 2, mar = c(0, 0, 0, 0), lo = 0, hi = 1e4), 300L)
+  expect_equal(depprep:::.map_height(tall, 600), 800L)                       # capped
+  expect_equal(depprep:::.map_height(wide, 300), 220L)                       # floor
+  expect_gt(depprep:::.map_height(sq, 600, cex = 2), depprep:::.map_height(sq, 600))   # wider margins of bigger text
+  expect_equal(depprep:::.map_height(cbind(c(1, 1), c(0, 1)), 400, mar = c(0, 0, 0, 0), lo = 0), 400L)  # no width: square
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),
