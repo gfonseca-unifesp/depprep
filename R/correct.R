@@ -716,13 +716,17 @@ print.depprep_corrected <- function(x, ...) {
     return(out)
   }
   if (is.null(pool$cl)) {
-    pool$cl <- parallel::makePSOCKcluster(pool$cores, setup_timeout = 600)
+    # the processes start in the working directory: skip its .Rprofile (in a copy of the
+    # source, as with shiny::runGitHub(), it activates an empty renv library) and give them
+    # the libraries of this session
+    pool$cl <- parallel::makePSOCKcluster(pool$cores, setup_timeout = 600, rscript_args = "--no-init-file")
     ns_path <- getNamespaceInfo(asNamespace("depprep"), "path")
     dev <- isNamespaceLoaded("pkgload") && isTRUE(pkgload::is_dev_package("depprep"))
-    parallel::clusterCall(pool$cl, function(path, dev) {
+    parallel::clusterCall(pool$cl, function(path, dev, libs) {
+      .libPaths(libs)
       if (dev) pkgload::load_all(path, quiet = TRUE, export_all = FALSE, helpers = FALSE) else loadNamespace("depprep")
       NULL
-    }, ns_path, dev)
+    }, ns_path, dev, .libPaths())
   }
   parallel::clusterApplyLB(pool$cl, x, FUN)
 }

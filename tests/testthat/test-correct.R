@@ -279,6 +279,16 @@ test_that("the bases built on several cores are the same as on one", {
   expect_error(depprep:::.lapply_cores(1:2, function(i) stop("boom ", i), 2), "boom")
 })
 
+test_that("several processes work when the working directory has an .Rprofile that hides the libraries", {
+  skip_on_cran()
+  # as in a copy of the source opened by shiny::runGitHub(): its .Rprofile activates an
+  # empty renv library in every process that starts there
+  dir <- tempfile("app"); dir.create(dir)
+  writeLines(".libPaths(character(0))", file.path(dir, ".Rprofile"))
+  old <- setwd(dir); on.exit(setwd(old), add = TRUE)
+  expect_identical(depprep:::.lapply_cores(1:3, function(i) i^2, 2), list(1, 4, 9))
+})
+
 test_that("without covariates every output is the same as before the option", {
   ref <- readRDS(test_path("fixtures", "correct_reference.rds"))      # see helper-correct_reference.R
   expect_equal(correct_reference_cases(), ref, tolerance = 1e-10)
