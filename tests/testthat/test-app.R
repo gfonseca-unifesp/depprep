@@ -211,6 +211,40 @@ test_that("a map gets the height that fills its width", {
   expect_equal(depprep:::.map_height(cbind(c(1, 1), c(0, 1)), 400, mar = c(0, 0, 0, 0), lo = 0), 400L)  # no width: square
 })
 
+test_that("the basis of a group is compared with the default of the diagnosis", {
+  d <- depprep:::.app_data(depprep:::.app_example(), "spatial", x = "x", y = "y")
+  sig <- diagnose_variables(d$X, coords = d$coords, nsim = 99)
+  gr <- group_regimes(sig)
+  v <- gr$variable[gr$group != "none"][1]
+  same <- depprep:::.basis_preview(d, gr, gr, v)
+  expect_equal(same$default$k, same$current$k)
+  expect_equal(same$default$fit, same$current$fit)
+  g <- gr$group[gr$variable == v]
+  cr <- correct(d$X, gr, coords = d$coords, scope = "groups")
+  expect_equal(same$default$k, ncol(cr$bases[[g]]))         # the basis of correct()
+  expect_gt(same$default$share, 0)
+  expect_lte(same$default$share, 1)
+  m <- depprep:::.basis_preview(d, gr, gr, v, menus = stats::setNames(list(depprep:::.app_menu(trend = TRUE)), g))
+  expect_match(m$current$structures, "^menu: trend")
+  expect_lte(m$current$k, 5)                                  # a trend surface has 5 terms
+  off <- depprep:::.override_regime(gr, v, "none")
+  n <- depprep:::.basis_preview(d, gr, off, v)
+  expect_equal(n$current$k, 0L)
+  expect_true(all(n$current$fit == 0))
+  tab <- depprep:::.basis_preview_table(m)
+  expect_equal(nrow(tab), 2)
+  expect_equal(tab$Basis, c("default (diagnosis)", "now"))
+  f <- tempfile(fileext = ".png")
+  depprep:::.save_figure(f, function() depprep:::.draw_basis_preview(m, d), "png")
+  expect_gt(file.size(f), 1000)
+  tm <- depprep:::.app_data(data.frame(t = 1:80, a = sin(2 * pi * (1:80) / 12) + stats::rnorm(80, sd = 0.3),
+                                       b = sin(2 * pi * (1:80) / 12) + stats::rnorm(80, sd = 0.3)), "temporal", time = "t")
+  gt <- group_regimes(diagnose_variables(tm$X, time = tm$time))
+  pt <- depprep:::.basis_preview(tm, gt, gt, "a")
+  depprep:::.save_figure(f, function() depprep:::.draw_basis_preview(pt, tm), "png")
+  expect_gt(file.size(f), 1000)
+})
+
 test_that("the R code of the app parses and reproduces the correction", {
   skip_on_cran()
   code <- depprep:::.app_code("data.csv", "spatial", "x", "y", NULL, NULL, c("long_1", "long_2", "none_1"),

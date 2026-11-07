@@ -457,6 +457,77 @@ run_app <- function(launch.browser = interactive()) {
   }, "")
 }
 
+# The basis of a variable's group as the diagnosis set it (`default`, a grouping from
+# group_regimes()) and as it is now (`now`, after regimes changed by hand and the menus
+# set), built as correct() builds a group's basis (same kn_max and seed), with the part
+# of the variable each one removes: its fit on the basis, the large-scale structure.
+.basis_preview <- function(d, default, now, variable, menus = list(), kn_max = 0.3, seed = 1L) {
+  pos <- switch(d$family, spatial = list(coords = d$coords), temporal = list(time = d$time),
+                spatiotemporal = list(coords = d$coords, index = d$index))
+  z <- d$X[, variable]
+  zc <- z - mean(z, na.rm = TRUE); zc[is.na(zc)] <- 0
+  one <- function(grouping, menu_list) {
+    i <- match(variable, grouping$variable)
+    g <- grouping$group[i]; ty <- grouping$group_type[i]
+    per <- attr(grouping, "period")
+    p <- if (ty %in% c("seasonal", "separable_seasonal")) { x <- if (is.null(per)) NA else unname(per[g]); if (is.na(x)) 12 else x }
+    m <- if (g == "none") NULL else menu_list[[g]]
+    b <- if (g == "none") NULL else do.call(build_group_basis, c(list(X_group = d$X[, grouping$variable[grouping$group == g], drop = FALSE],
+                                                                     type = ty, period = p, menu = m, kn_max = kn_max, seed = seed), pos))
+    fit <- if (is.null(b) || !ncol(b)) rep(0, length(z)) else as.vector(b %*% crossprod(b, zc))
+    fit[is.na(z)] <- NA
+    list(group = g, type = ty, structures = .basis_words(grouping, menu_list, d$family)[i],
+         k = if (is.null(b)) 0L else ncol(b), kn = if (is.null(b)) 0 else attr(b, "kn"), r2 = if (is.null(b)) 0 else attr(b, "r2"),
+         terms = if (is.null(b)) character(0) else attr(b, "terms"),
+         share = if (sum(zc^2) > 0) sum(fit^2, na.rm = TRUE) / sum(zc^2) else 0, fit = fit)
+  }
+  list(variable = variable, default = one(default, list()), current = one(now, menus))
+}
+
+# The comparison of .basis_preview() as a table: one row for the default, one for now.
+.basis_preview_table <- function(p) {
+  row <- function(lab, x) data.frame(basis = lab, group = x$group, regime = x$type, structures = x$structures, k = x$k,
+                                     kn = round(x$kn, 3), group_variance = round(x$r2, 3), variable_variance = round(x$share, 3),
+                                     terms = paste(utils::head(x$terms, 8), collapse = ", "), stringsAsFactors = FALSE)
+  out <- rbind(row("default (diagnosis)", p$default), row("now", p$current))
+  names(out) <- c("Basis", "Group", "Regime", "Structures", "k", "k/n", "Share of the group's variance",
+                  paste("Share of", p$variable, "removed"), "Terms (first 8)")
+  out
+}
+
+# Draw the large-scale part of the variable under the default and the current basis: a
+# map (site means in space-time) with one colour scale for both, or the series in time
+# with the part drawn over it.
+.draw_basis_preview <- function(p, d, cex = 1, pt = 1) {
+  graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.2, 3.2, 1), oma = c(if (d$family == "temporal") 0 else 1.4, 0, 0, 0), cex = cex)
+  parts <- list(p$default, p$current)
+  heads <- sprintf("%s: %s (k = %d, %.0f%% removed)", c("default", "now"), p$variable,
+                   vapply(parts, `[[`, 0L, "k"), 100 * vapply(parts, `[[`, 0, "share"))
+  if (d$family == "temporal") {
+    o <- order(d$time); z <- d$X[o, p$variable]
+    for (k in 1:2) {
+      graphics::plot(d$time[o], z - mean(z, na.rm = TRUE), type = "l", col = "grey60", xlab = "time", ylab = paste(p$variable, "(centred)"),
+                     main = heads[k], cex.main = 0.9)
+      graphics::lines(d$time[o], parts[[k]]$fit[o], lwd = 2, col = "#2a6fb0")
+    }
+    graphics::legend("topleft", c("variable", "part removed by the basis"), col = c("grey60", "#2a6fb0"), lwd = c(1, 2), bty = "n", cex = 0.75)
+    return(invisible(NULL))
+  }
+  site_mean <- function(f) if (d$family == "spatiotemporal") { m <- as.vector(tapply(f, d$index$site, mean, na.rm = TRUE)); m[is.nan(m)] <- NA; m } else f
+  fits <- lapply(parts, function(x) site_mean(x$fit))
+  lim <- max(abs(unlist(fits)), 1e-12, na.rm = TRUE)
+  pal <- grDevices::hcl.colors(21, "Blue-Red 3")
+  lab <- .axis_names(d$coords)
+  for (k in 1:2) {
+    col <- pal[cut(fits[[k]], seq(-lim, lim, length.out = 22), include.lowest = TRUE, labels = FALSE)]
+    graphics::plot(d$coords, pch = 19, cex = pt, col = col, asp = 1, xlab = lab[1], ylab = lab[2], main = heads[k], cex.main = 0.9)
+  }
+  graphics::mtext(sprintf("part removed by the basis%s: blue below the mean, red above (scale +/-%s)",
+                          if (d$family == "spatiotemporal") ", mean of each site" else "", format(signif(lim, 2))),
+                  side = 1, line = 0.2, outer = TRUE, cex = 0.75 * cex)
+  invisible(NULL)
+}
+
 # The menu built in the app (NULL when nothing is ticked).
 .app_menu <- function(trend = FALSE, cycle = FALSE, period = NULL, mem = FALSE, W = "dbmem", time_mem = FALSE,
                       aem = FALSE, direction = 0) {
@@ -697,7 +768,12 @@ run_app <- function(launch.browser = interactive()) {
         shiny::p(class = "help", "The basis of a group holds the large-scale structures its variables share, and the correction removes them. By default they are chosen automatically from the group's regime. When you know the system (the period of a cycle, the direction of a current), tick the structures it can have: the basis is then built only from them. The data still decide how many terms enter: each term is tested by permutation and the size of the basis is capped (k/n), so a ticked structure the variables do not follow is left out. In space-time, the spatial and the temporal structures ticked are combined (their products)."),
         shiny::uiOutput("menu_ui"),
         shiny::strong("Menus set"),
-        shiny::verbatimTextOutput("menus")),
+        shiny::verbatimTextOutput("menus"),
+        shiny::h4("Compare with the default"),
+        shiny::p(class = "help", "Builds the basis of a variable's group twice, as the diagnosis set it and as it is now (after the regimes changed in the table and the menus set), and shows the large-scale part each removes from the variable. The bases are selected by permutation, as in step 4: seconds on small data, minutes on large grids."),
+        shiny::uiOutput("bp_ui"),
+        shiny::div(style = "overflow-x:auto", shiny::tableOutput("bp_table")),
+        shiny::uiOutput("bp_fig")),
       shiny::tabPanel("4. Correction",
         shiny::uiOutput("correct_help"),
         shiny::selectInput("mode", "Mode", c("Default for the data" = "default", "Conditional (residuals on the bases)" = "conditional",
@@ -830,7 +906,7 @@ run_app <- function(launch.browser = interactive()) {
     shiny::withProgress(message = "Diagnosing each variable", {
       rv$sig <- do.call(diagnose_variables, c(list(d$X, nsim = 199), pos_args(d)))
       rv$grouping <- group_regimes(rv$sig)
-      rv$overrides <- list(); rv$menus <- list(); rv$cr <- NULL; rv$v <- NULL
+      rv$overrides <- list(); rv$menus <- list(); rv$cr <- NULL; rv$v <- NULL; rv$bp <- NULL
     })
   })
   # the table of the diagnosis, with the regime of each variable as a choice: changes are
@@ -974,6 +1050,27 @@ run_app <- function(launch.browser = interactive()) {
     if (!length(rv$menus)) cat("All groups: automatic choice.\n") else
       for (g in names(rv$menus)) cat(sprintf("%s: %s\n   %s\n", g, .menu_words(rv$menus[[g]], input$family), .menu_code(rv$menus[[g]])))
   })
+  output$bp_ui <- shiny::renderUI({
+    shiny::req(rv$grouping)
+    shiny::fluidRow(shiny::column(4, shiny::selectInput("bp_var", "Variable", rv$grouping$variable, shiny::isolate(input$bp_var))),
+                    shiny::column(4, shiny::br(), shiny::actionButton("bp_run", "Compare with the default")))
+  })
+  shiny::observeEvent(input$bp_run, {
+    shiny::req(rv$sig, rv$grouping, input$bp_var)
+    shiny::withProgress(message = "Building the two bases", {
+      rv$bp <- tryCatch(.basis_preview(dat(), group_regimes(rv$sig), rv$grouping, input$bp_var, rv$menus), error = function(e) e)
+    })
+  })
+  output$bp_table <- shiny::renderTable({
+    shiny::req(rv$bp)
+    if (inherits(rv$bp, "error")) return(data.frame(Error = conditionMessage(rv$bp)))
+    .basis_preview_table(rv$bp)
+  })
+  output$bp_fig <- shiny::renderUI({ shiny::req(rv$bp, !inherits(rv$bp, "error")); .figure_ui("bp_plot", "auto") })
+  figure("bp_plot", function() paste0("basis_default_vs_now_", rv$bp$variable), function(cex, pt) {
+    shiny::req(rv$bp, !inherits(rv$bp, "error"))
+    .draw_basis_preview(rv$bp, dat(), cex, pt)
+  }, height = function(w) map_or(w, 360, if (input$family != "temporal") list(panels = 2, mar = c(4.2, 4.2, 3.2, 1))))
   settings <- shiny::reactive({
     d <- dat()
     mode <- if (input$mode == "default") .default_mode(d$family) else input$mode
