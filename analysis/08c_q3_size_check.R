@@ -15,8 +15,10 @@
 # * space-time, 628 sites x 93 times: the groups of id 9 (rough fields), 16 replicates.
 #   One replicate at this size took 2.4 h on one core (correct 1.9 h, verify 0.5 h); it is a
 #   coarse check (1 warning in 16 is 6%), run after the temporal and spatial parts. A first
-#   run on 16 workers ran out of memory (128 GB), so the 80 space-time replicates run one at
-#   a time on 10 workers, each saved on its own (the seeds, and so the results, are the same).
+#   run on 16 workers ran out of memory (128 GB), and runs on 10 workers lost workers (a replicate
+#   holds up to 18 GB), so the 80 space-time replicates run one at a time on 6 workers, each
+#   saved on its own (the seeds, and so the results, are the same). A run that stops resumes
+#   from the saved replicates.
 # Five truths each (null, structured, contiguous, crossed, 0.3 between groups). The same
 # path as analysis/07d_q3_recalibration.R up to the statistic; the thresholds are those of
 # results/q3_thresholds_v12.csv, fixed.
@@ -34,7 +36,7 @@ source(file.path("analysis", "d4_scenarios.R"))
 base_seed <- 14300L
 N_REP <- 100L
 N_REP_ST <- 16L          # space-time at 628 x 93
-WORKERS_ST <- 10L        # fewer workers for the large space-time fits (memory)
+WORKERS_ST <- 6L         # fewer workers for the large space-time fits (memory)
 out_dir <- file.path("results", "q3_size_check")
 bases_all <- rbind(scenarios, extra_scenarios, d14_scenarios)
 truths <- data.frame(truth = c("null", "structured", "contiguous", "crossed", "structured"),
