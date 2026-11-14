@@ -4,9 +4,15 @@
 
 # --- Spatial ---------------------------------------------------------------------------
 
+# The k nearest neighbours of each site, always found with the kd-tree of dbscan (an
+# import). spdep uses the kd-tree only when dbscan is installed, and the two searches
+# break distance ties differently (on a regular grid most distances are ties), so leaving
+# the choice to spdep made the diagnosis depend on the installed packages.
+.knn_ids <- function(coords, k) spdep::knearneigh(as.matrix(coords), k = k, use_kd_tree = TRUE)
+
 # Row-standardised weights from the k nearest neighbours (made symmetric).
 .knn_weights <- function(coords, k = 8) {
-  nb <- spdep::knn2nb(spdep::knearneigh(as.matrix(coords), k = k))
+  nb <- spdep::knn2nb(.knn_ids(coords, k))
   spdep::nb2listw(spdep::make.sym.nb(nb), style = "W")
 }
 
@@ -270,7 +276,7 @@
   use <- if (any(structured)) structured else rep(TRUE, nrow(sp))
   sites <- even(half(rowMeans(!is.na(zm)), n), n_sites)
   tm <- t(vapply(sites, function(i) .temporal_stats(zm[i, ], period = period), numeric(8)))
-  nb <- spdep::knearneigh(coords, k = k)$nn
+  nb <- .knn_ids(coords, k)$nn
   pairs <- data.frame(i = rep(sites, each = k), j = as.vector(t(nb[sites, , drop = FALSE])))
   lags <- seq_len(max(1, min(max_lag, floor(nt / 4))))
   cor_use <- if (gaps) "pairwise.complete.obs" else "everything"

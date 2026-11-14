@@ -46,7 +46,7 @@ decorrelate_latent <- function(X, coords, method = c("sbss", "maf"), k = 8, radi
     S <- as.matrix(fit$s)
     back <- function(keep) S[, keep, drop = FALSE] %*% t(fit$w_inv[, keep, drop = FALSE])
   } else {
-    nb <- spdep::knn2nb(spdep::knearneigh(coords, k))
+    nb <- spdep::knn2nb(.knn_ids(coords, k))
     pairs <- do.call(rbind, lapply(seq_along(nb), function(i) cbind(i, nb[[i]])))
     D <- Z[pairs[, 1], , drop = FALSE] - Z[pairs[, 2], , drop = FALSE]
     C <- stats::cov(Z); Cd <- stats::cov(D)
