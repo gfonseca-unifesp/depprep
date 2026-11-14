@@ -41,3 +41,4 @@ step	script	arguments	needs	access	expected_time	note
 09g	09g_fza_design_effect.R	-	09d	-	about 1 h	the Foz by shelf and slope (D31), protocol-v1.3.1 section 17.4
 09h	09h_app_times.R	-	09g	-	about 30 min	times of what the app runs (D30)
 07f	07f_intervals.R	-	07 07c 09f	-	minutes	confidence intervals of the reported means; the joint comparators SBSS and MAF
+07g	07g_st_current_default.R	-	07 09f	-	about 30 min (16 processes)	the space-time cells of stage 7 with the current default of R (D29)
