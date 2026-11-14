@@ -21,7 +21,11 @@
 #   results/stage7_st_default/progress.log, results/stage7_st_default/check_raw.csv,
 #   results/stage7_st_default_intervals.csv (means over the combinations, each weighted
 #   equally, with the stratified standard error and the normal 95% interval, as in
-#   analysis/07f_intervals.R; the truths grouped as there)
+#   analysis/07f_intervals.R; the truths grouped as there),
+#   results/stage7_st_default_contrasts.csv (paired differences, on the same data, between
+#   one basis per variable and the current default: the error of R against the true signal,
+#   from results/stage7_amendment/, and the distance of the first PCA axes to those of the
+#   true signal, from results/stage7/; structured, crossed and between-0.3 truths)
 
 suppressMessages(devtools::load_all(quiet = TRUE))
 library(parallel)
@@ -109,4 +113,25 @@ if (!identical(Sys.getenv("DEPPREP_SOURCE_ONLY"), "1")) {
   iv$lower <- iv$estimate - stats::qnorm(0.975) * iv$se
   iv$upper <- iv$estimate + stats::qnorm(0.975) * iv$se
   write.csv(iv, file.path("results", "stage7_st_default_intervals.csv"), row.names = FALSE)
+
+  # paired contrasts with one basis per variable (positive: the current default errs less)
+  key2 <- c("combo", "replicate")
+  st_str <- todo$combo[todo$truth_label %in% c("structured", "crossed", "between03")]
+  amd <- do.call(rbind, lapply(st_str, function(k) readRDS(file.path("results", "stage7_amendment", sprintf("combo_%03d.rds", k)))))
+  a <- merge(amd[amd$approach == "independent", c(key2, "rms_signal")],
+             new[new$approach == "conditional_ar" & new$metric == "rms_signal", c(key2, "value")], by = key2)
+  p <- merge(old[old$approach == "independent" & old$method == "pca" & old$metric == "subspace_distance_signal" &
+                   old$combo %in% st_str, c(key2, "value")],
+             new[new$approach == "conditional_ar" & new$metric == "subspace_distance_signal" & new$combo %in% st_str,
+                 c(key2, "value")], by = key2)
+  one <- function(metric, x, y, combo) {
+    s <- strat(x - y, combo)
+    data.frame(contrast = "independent - conditional_ar", metric = metric, mean_independent = mean(x), mean_conditional_ar = mean(y),
+               estimate = s[["estimate"]], se = s[["se"]], scenarios = s[["scenarios"]], replicates = s[["replicates"]])
+  }
+  ct <- rbind(one("rms_signal", a$rms_signal, a$value, a$combo),
+              one("subspace_distance_signal", p$value.x, p$value.y, p$combo))
+  ct$lower <- ct$estimate - stats::qnorm(0.975) * ct$se
+  ct$upper <- ct$estimate + stats::qnorm(0.975) * ct$se
+  write.csv(ct, file.path("results", "stage7_st_default_contrasts.csv"), row.names = FALSE)
 }
