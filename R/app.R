@@ -588,7 +588,7 @@ run_app <- function(launch.browser = interactive()) {
   coords <- as.matrix(coords)
   g <- sub("_.*$", "", W)
   nb <- switch(if (g == "auto") "del" else g,
-    dbmem = spdep::dnearneigh(coords, 0, adespatial::give.thresh(stats::dist(coords)) * (1 + 1e-9)),
+    dbmem = .distance_band(coords, 0, adespatial::give.thresh(stats::dist(coords)) * (1 + 1e-9), bounds = c("GE", "LE")),
     del = spdep::tri2nb(coords),
     gab = spdep::graph2nb(spdep::gabrielneigh(coords), sym = TRUE),
     rel = spdep::graph2nb(spdep::relativeneigh(coords), sym = TRUE),

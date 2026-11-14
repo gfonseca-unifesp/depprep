@@ -29,6 +29,12 @@
   c(moran_I = unname(t$estimate[["Moran I statistic"]]), moran_p = t$p.value)
 }
 
+# The pairs of sites at a distance in (d1, d2] (or [d1, d2] with other bounds), always
+# found with the kd-tree of dbscan, for the same reason as .knn_ids().
+.distance_band <- function(coords, d1, d2, bounds = c("GT", "LE")) {
+  spdep::dnearneigh(as.matrix(coords), d1, d2, bounds = bounds, use_kd_tree = TRUE)
+}
+
 # Moran correlogram (Legendre & Legendre 2012, §13.1.1): Moran's I in distance classes
 # of equal frequency up to half the largest distance, each tested by permutation
 # (two-sided: structure can be positive or negative at a given distance). The global
@@ -43,7 +49,7 @@
   br[1] <- 0
   res <- t(vapply(seq_len(length(br) - 1), function(i) {
     # distance-class graphs are often split in sub-graphs; spdep warns, harmlessly
-    nb <- suppressWarnings(spdep::dnearneigh(coords, br[i], br[i + 1], bounds = c("GT", "LE")))
+    nb <- suppressWarnings(.distance_band(coords, br[i], br[i + 1]))
     if (sum(spdep::card(nb)) == 0) return(c(I = NA_real_, p = NA_real_))
     lw <- suppressWarnings(spdep::nb2listw(nb, style = "B", zero.policy = TRUE))
     m <- spdep::moran.mc(z, lw, nsim = max(nsim, 1), zero.policy = TRUE, alternative = "two.sided")
