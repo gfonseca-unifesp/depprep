@@ -40,3 +40,4 @@ step	script	arguments	needs	access	expected_time	note
 09f	09f_r_mode_simulation.R	-	-	-	about 2.5 h	simulation for the default of R (D29), protocol-v1.3.1 section 17.3
 09g	09g_fza_design_effect.R	-	09d	-	about 1 h	the Foz by shelf and slope (D31), protocol-v1.3.1 section 17.4
 09h	09h_app_times.R	-	09g	-	about 30 min	times of what the app runs (D30)
+07f	07f_intervals.R	-	07 07c 09f	-	minutes	confidence intervals of the reported means; the joint comparators SBSS and MAF
