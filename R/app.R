@@ -99,19 +99,7 @@ run_app <- function(launch.browser = interactive()) {
 # Every figure is a function of `cex` (text size) and `pt` (point size), so the screen
 # and the downloaded file are drawn by the same code.
 
-# Save a figure in a file: PNG or TIFF at `dpi`, or PDF or SVG (vector), with the size in cm.
-.save_figure <- function(file, draw, format = c("png", "pdf", "svg", "tiff"), width_cm = 16, height_cm = 10, dpi = 300) {
-  format <- match.arg(format)
-  w <- width_cm / 2.54; h <- height_cm / 2.54
-  switch(format,
-    png = grDevices::png(file, width = w, height = h, units = "in", res = dpi),
-    tiff = grDevices::tiff(file, width = w, height = h, units = "in", res = dpi, compression = "lzw"),
-    pdf = grDevices::pdf(file, width = w, height = h),
-    svg = grDevices::svg(file, width = w, height = h))
-  on.exit(grDevices::dev.off())
-  draw()
-  invisible(file)
-}
+# Files are written by save_figure() (R/plots.R), also used to draw the figures in code.
 
 # A plot with its download button underneath.
 .figure_ui <- function(id, height) {
@@ -185,8 +173,15 @@ run_app <- function(launch.browser = interactive()) {
 # gradient; classes are drawn where the observations are (a map, the time line, or the
 # most frequent class of each site in space-time).
 .draw_preview <- function(p, family, coords = NULL, time = NULL, index = NULL, cex = 1, pt = 1) {
-  graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.2, 3.2, 1.5), cex = cex)
   nm <- c(pca = "PCA", mds = "MDS", kmeans = "k-means", som = "SOM", hdbscan = "HDBSCAN")[[p$technique]]
+  if (is.null(p$raw$xy)) {                 # classes: the same figure as plot_classes() in code
+    main <- sprintf("%s, %s%s", nm, c("raw", "corrected"), if (family == "spatiotemporal") " (most frequent class)" else "")
+    return(invisible(switch(family,
+      spatial = plot_classes(p$raw$cl, p$corrected$cl, coords = as.matrix(coords)[p$rows, , drop = FALSE], main = main, cex = cex, pt = pt),
+      temporal = plot_classes(p$raw$cl, p$corrected$cl, time = time[p$rows], main = main, cex = cex, pt = pt),
+      spatiotemporal = plot_classes(p$raw$cl, p$corrected$cl, coords = coords, site = index$site[p$rows], main = main, cex = cex, pt = pt))))
+  }
+  graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.2, 3.2, 1.5), cex = cex)
   pos1 <- switch(family, spatial = as.matrix(coords)[p$rows, 1], temporal = time[p$rows], spatiotemporal = index$time[p$rows])
   pos_name <- switch(family, spatial = "first coordinate", temporal = "time", spatiotemporal = "time")
   for (k in 1:2) {
@@ -202,24 +197,6 @@ run_app <- function(launch.browser = interactive()) {
         graphics::text(1.08 * s * r$loadings[, 1], 1.08 * s * r$loadings[, 2], p$variables, col = "grey20", cex = 0.85, xpd = NA)
       }
       graphics::mtext(sprintf("colour: %s (dark = low, yellow = high)", pos_name), side = 3, line = 0.25, cex = 0.7 * cex)
-    } else {
-      col <- .class_colours(r$cl)
-      if (family == "spatial") {
-        xy <- as.matrix(coords)[p$rows, , drop = FALSE]
-        graphics::plot(xy, pch = 19, cex = 0.8 * pt, col = col, asp = 1, xlab = .axis_names(coords)[1], ylab = .axis_names(coords)[2], main = title)
-      } else if (family == "temporal") {
-        graphics::plot(time[p$rows], r$cl, pch = 15, cex = 0.9 * pt, col = col, xlab = "time", ylab = "class", main = title, yaxt = "n")
-        graphics::axis(2, at = sort(unique(r$cl)))
-      } else {
-        site <- index$site[p$rows]
-        modal <- tapply(r$cl, site, function(z) as.integer(names(which.max(table(z)))))
-        xy <- as.matrix(coords)[as.integer(names(modal)), , drop = FALSE]
-        graphics::plot(xy, pch = 19, cex = 0.8 * pt, col = .class_colours(modal), asp = 1, xlab = "x", ylab = "y",
-                       main = paste(title, "(most frequent class)"))
-      }
-      cls <- sort(unique(r$cl))
-      graphics::legend("topright", legend = ifelse(cls == 0, "noise", paste("class", cls)), pch = 19, col = .class_colours(cls),
-                       bty = "n", cex = 0.75)
     }
   }
 }
@@ -710,6 +687,12 @@ run_app <- function(launch.browser = interactive()) {
                           bases = if (scope == first$scope) first$bases, menu = if (length(menus)) menus), pos))
 }
 
+# Name of a mode of R in the figures.
+.mode_label <- function(mode) {
+  lab <- c(conditional = "conditional", conditional_ar = "conditional + AR", whiten = "whitening", scale = "scale")[mode]
+  if (is.na(lab)) mode else unname(lab)
+}
+
 # The pairs whose correlation differs by `threshold` or more between two matrices, largest first.
 .mode_disagreement <- function(R1, R2, threshold = 0.2) {
   low <- which(lower.tri(R1), arr.ind = TRUE)
@@ -863,6 +846,9 @@ run_app <- function(launch.browser = interactive()) {
         shiny::p(class = "help", "Corrected minus raw correlation, by kind of pair, and for each pair in the matrix: blue where the correlation fell after the correction, red where it rose. Large changes within a group are the shared large-scale structure the basis removed."),
         shiny::tableOutput("delta"),
         .figure_ui("delta_plot", "auto"),
+        shiny::h4("Each correlation before and after"),
+        shiny::p(class = "help", "Each pair of variables is a point: its raw correlation across, its corrected correlation up. Points on the diagonal did not change; points pulled towards zero lost the association that the large scale carried. When step 4 also ran the other mode, its correlations are drawn too, and the pairs where the two modes differ most are labelled."),
+        .figure_ui("change_plot", "auto"),
         shiny::uiOutput("lisa_ui"),
         shiny::h4("Preview of the technique, before and after"),
         shiny::uiOutput("preview_help"),
@@ -945,7 +931,7 @@ run_app <- function(launch.browser = interactive()) {
       })
     output[[paste0("dl_", id)]] <- shiny::downloadHandler(
       function() paste0(name(), ".", input$fig_fmt),
-      function(f) .save_figure(f, function() draw(input$fig_cex, input$fig_pt), input$fig_fmt, input$fig_w, input$fig_h, input$fig_dpi))
+      function(f) save_figure(f, function() draw(input$fig_cex, input$fig_pt), input$fig_fmt, input$fig_w, input$fig_h, input$fig_dpi))
   }
   # the height of a figure that is a map (`map` holds the arguments of .map_height(), or
   # NULL when the figure is not a map this time), else `fixed` pixels
@@ -1253,6 +1239,19 @@ run_app <- function(launch.browser = interactive()) {
     shiny::req(rv$v)
     .draw_delta_R(rv$v, cex = cex, values = ncol(rv$v$delta_R) <= 15, axis_cex = 0.85)
   }, height = function(w) as.integer(min(w, 650)))
+  figure("change_plot", function() "correlations_before_after", function(cex, pt) {
+    shiny::req(rv$v, rv$cr, !inherits(rv$cr, "error"))
+    X <- dat()$X
+    R_raw <- if (anyNA(X)) stats::cor(X, use = "pairwise.complete.obs") else stats::cor(X)
+    Rc <- stats::setNames(list(rv$cr$R), .mode_label(rv$cr$mode))
+    hl <- NULL
+    if (!is.null(rv$other) && !inherits(rv$other, "error")) {
+      Rc[[.mode_label(rv$other$mode)]] <- rv$other$R
+      d <- .mode_disagreement(rv$cr$R, rv$other$R)
+      if (nrow(d)) hl <- utils::head(d[, c("a", "b")], 5)
+    }
+    plot_correlation_change(R_raw, Rc, highlight = hl, cex = cex, pt = pt)
+  }, height = function(w) as.integer(min(w, 560)))
   output$preview_help <- shiny::renderUI(shiny::p(class = "help", switch(input$technique,
     pca = "PCA scores of the observations on the first two axes, raw (axes of the raw correlations) and corrected (axes of the corrected R), coloured by position; the arrows are the variables. A gradient of colour along an axis means the axis follows the position.",
     mds = "MDS of the observations (Euclidean distances of the standardised data), raw and corrected, coloured by position. A gradient of colour means the configuration redraws the map or the time line.",

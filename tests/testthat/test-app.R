@@ -11,7 +11,7 @@ test_that("the preview of each technique gives scores or classes for the raw and
     }
     if (tq %in% c("kmeans", "som")) expect_setequal(unique(p$raw$cl), 1:3)
     f <- tempfile(fileext = ".pdf")
-    expect_silent(depprep:::.save_figure(f, function() depprep:::.draw_preview(p, "spatial", d$coords, cex = 1.3, pt = 0.8), "pdf"))
+    expect_silent(save_figure(f, function() depprep:::.draw_preview(p, "spatial", d$coords, cex = 1.3, pt = 0.8), "pdf"))
     expect_gt(file.size(f), 1000)
   }
   # seeded: the same preview twice; a subsample above max_n
@@ -29,11 +29,11 @@ test_that("figures are saved in every format at the size asked", {
                                              cex = 1.2, pt = 1.5)
   for (fmt in c("png", "pdf", "tiff", if (isTRUE(capabilities("cairo"))) "svg")) {
     f <- tempfile(fileext = paste0(".", fmt))
-    depprep:::.save_figure(f, draw, fmt, width_cm = 12, height_cm = 8, dpi = 150)
+    save_figure(f, draw, fmt, width_cm = 12, height_cm = 8, dpi = 150)
     expect_gt(file.size(f), 500)
   }
   f <- tempfile(fileext = ".png")
-  depprep:::.save_figure(f, draw, "png", width_cm = 12, height_cm = 8, dpi = 150)
+  save_figure(f, draw, "png", width_cm = 12, height_cm = 8, dpi = 150)
   sig <- readBin(f, "raw", 24)
   expect_equal(c(readBin(sig[17:20], "integer", size = 4, endian = "big"), readBin(sig[21:24], "integer", size = 4, endian = "big")),
                c(round(12 / 2.54 * 150), round(8 / 2.54 * 150)), tolerance = 1)
@@ -50,7 +50,7 @@ test_that("every plot of the diagnosis is drawn for its family", {
   expect_identical(unname(depprep:::.diagnosis_plots("spatial")), c("variogram", "correlogram", "map"))
   for (d in list(sp, tm, st)) for (w in depprep:::.diagnosis_plots(d$family)) {
     f <- tempfile(fileext = ".pdf")
-    expect_silent(depprep:::.save_figure(f, function() depprep:::.draw_diagnosis(d, colnames(d$X)[1], 1.1, 0.8, w), "pdf"))
+    expect_silent(save_figure(f, function() depprep:::.draw_diagnosis(d, colnames(d$X)[1], 1.1, 0.8, w), "pdf"))
     expect_gt(file.size(f), 1000)
     expect_true(nzchar(depprep:::.diagnosis_plot_help[[w]]))
   }
@@ -92,7 +92,7 @@ test_that("the graphs of the menu are drawn and the menus put in words", {
   expect_identical(depprep:::.menu_graph_links(xy, "gab_flin"), links$gab)
   expect_true(all(names(depprep:::.graph_help) %in% depprep:::.graph_choices))
   f <- tempfile(fileext = ".pdf")
-  expect_silent(depprep:::.save_figure(f, function() depprep:::.draw_menu_graph(xy, "gab", direction = 45), "pdf"))
+  expect_silent(save_figure(f, function() depprep:::.draw_menu_graph(xy, "gab", direction = 45), "pdf"))
   expect_gt(file.size(f), 1000)
   expect_identical(depprep:::.menu_words(NULL, "spatial"), "automatic choice")
   expect_identical(depprep:::.menu_words(basis_menu(term_trend(), term_mem(W = "gab"), term_aem(30)), "spatial"),
@@ -235,13 +235,13 @@ test_that("the basis of a group is compared with the default of the diagnosis", 
   expect_equal(nrow(tab), 2)
   expect_equal(tab$Basis, c("default (diagnosis)", "now"))
   f <- tempfile(fileext = ".png")
-  depprep:::.save_figure(f, function() depprep:::.draw_basis_preview(m, d), "png")
+  save_figure(f, function() depprep:::.draw_basis_preview(m, d), "png")
   expect_gt(file.size(f), 1000)
   tm <- depprep:::.app_data(data.frame(t = 1:80, a = sin(2 * pi * (1:80) / 12) + stats::rnorm(80, sd = 0.3),
                                        b = sin(2 * pi * (1:80) / 12) + stats::rnorm(80, sd = 0.3)), "temporal", time = "t")
   gt <- group_regimes(diagnose_variables(tm$X, time = tm$time))
   pt <- depprep:::.basis_preview(tm, gt, gt, "a")
-  depprep:::.save_figure(f, function() depprep:::.draw_basis_preview(pt, tm), "png")
+  save_figure(f, function() depprep:::.draw_basis_preview(pt, tm), "png")
   expect_gt(file.size(f), 1000)
 })
 
@@ -274,9 +274,9 @@ test_that("the Moran correlograms and the matrix of Delta R are drawn for the ap
   cr <- correct(s, group_regimes(diagnose_variables(s, nsim = 99)))
   v <- verify(cr, s$X, coords = s$coords, nperm = 49)
   f <- tempfile(fileext = ".png")
-  depprep:::.save_figure(f, function() depprep:::.draw_correlograms(v, v$variables$variable[1:2], ncol = 2), "png")
+  save_figure(f, function() depprep:::.draw_correlograms(v, v$variables$variable[1:2], ncol = 2), "png")
   expect_gt(file.size(f), 1000)
-  depprep:::.save_figure(f, function() depprep:::.draw_delta_R(v, values = TRUE, axis_cex = 0.85), "png")
+  save_figure(f, function() depprep:::.draw_delta_R(v, values = TRUE, axis_cex = 0.85), "png")
   expect_gt(file.size(f), 1000)
   expect_equal(dim(v$delta_R), c(5L, 5L))
 })
@@ -398,6 +398,8 @@ test_that("the app server loads the example and builds the data", {
     session$setInputs(mode = "default", cores = 1, both_modes = FALSE, correct = 1)
     expect_s3_class(rv$cr, "depprep_corrected")
     session$setInputs(verify = 1)
+    session$setInputs(fig_cex = 1, fig_pt = 1)         # each correlation raw against corrected
+    expect_match(output$change_plot$src, "^data:image/png")
     session$setInputs(show_report = 2)                 # the report is viewed in step 6
     expect_true(file.exists(rv$report))
     expect_match(as.character(output$report_view$html), "<iframe srcdoc=")
@@ -428,12 +430,12 @@ test_that("the previews and the diagnosis plots of the app accept missing values
   on.exit(unlink(f))
   v <- colnames(d$X)[3]
   for (w in depprep:::.diagnosis_plots("spatial")) {
-    expect_silent(depprep:::.save_figure(f, function() depprep:::.draw_diagnosis(d, v, 1, 1, w), "pdf"))
+    expect_silent(save_figure(f, function() depprep:::.draw_diagnosis(d, v, 1, 1, w), "pdf"))
   }
   tm <- data.frame(t = 1:60, a = sin(1:60 / 3) + stats::rnorm(60, sd = 0.1), b = stats::rnorm(60))
   tm$a[10:14] <- NA
   dt <- depprep:::.app_data(tm, "temporal", time = "t")
   for (w in depprep:::.diagnosis_plots("temporal")) {
-    expect_silent(depprep:::.save_figure(f, function() depprep:::.draw_diagnosis(dt, "a", 1, 1, w), "pdf"))
+    expect_silent(save_figure(f, function() depprep:::.draw_diagnosis(dt, "a", 1, 1, w), "pdf"))
   }
 })
