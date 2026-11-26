@@ -1,5 +1,14 @@
 # depprep 0.1.0
 
+## Figures of the app in code
+
+* New `plot_classes()`, `plot_correlation_change()` and `save_figure()`: the class
+  preview of step 5 of the app, each correlation raw against corrected, and the function
+  with which the app saves every figure. A figure drawn in code is the file the app
+  downloads.
+* `run_app()`, step 5: a new figure of each correlation raw against corrected, with the
+  other mode of step 4 when it ran and the pairs where the two modes differ most.
+
 ## Default of R in space-time (stage 9, decision D29)
 
 * `correct()` gains the mode `"conditional_ar"`, for space-time data: the residuals of the

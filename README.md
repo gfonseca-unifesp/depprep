@@ -248,8 +248,15 @@ crt <- correct(Xt, group_regimes(diagnose_variables(Xt, time = series$time)), ti
 | 2. Context | Say which technique the data are for (PCA, or MDS, k-means, SOM and HDBSCAN), the number of classes for k-means and SOM, and whether the classes you seek could be regions or periods | Which corrected matrix the technique reads, and a warning when correcting would remove the classes you are looking for |
 | 3. Diagnosis | Read the table of each variable's dependence and its plots (the variogram with the model fitted, the Moran correlogram, the map, the series, ACF and periodogram); change a regime in the table, or build the menu of structures of a group (trend, cycle with its period, Moran maps with a chosen graph, directional maps) and compare its basis with the default | The groups of variables that will share a basis, what each basis is built from, a map or series of the large-scale part each basis removes, and what this means for step 4 |
 | 4. Correction | Accept the default (the data matrix with one basis per variable, the correlation matrix with the shared basis) or choose another mode (conditional, conditional + AR, whitening) and other bases for the correlation matrix | The expected time, the comparison of the two modes (on by default), the bases used, with their size (k, k/n) and first terms, and the pairs that change by 0.2 or more between the modes |
-| 5. Verification | Check what was removed and what was kept | The expected time, the autocorrelation of each variable before and after, the Moran correlograms before and after, the change in the correlations (table and matrix of Delta R), the warning of signal at the scale of the basis, and a preview of the technique (PCA or k-means) before and after |
+| 5. Verification | Check what was removed and what was kept | The expected time, the autocorrelation of each variable before and after, the Moran correlograms before and after, the change in the correlations (table and matrix of Delta R, and each correlation raw against corrected, for both modes), the warning of signal at the scale of the basis, and a preview of the technique before and after |
 | 6. Export | View the report, then download the results | The corrected data (CSV), the corrected correlation matrix and Delta R (CSV), the HTML report of `report_correction()` and the R code |
+
+**Figures for publication.** Every figure of the app has a download button (PNG, TIFF,
+PDF or SVG, with the size and resolution you set). The same figures can be drawn in code:
+`plot_classes()` maps the classes before and after the correction, and
+`plot_correlation_change()` plots each correlation raw against corrected; `save_figure()`
+writes them with the settings of the app. The figures of the case study in the paper are
+drawn with these functions.
 
 **Reading the two modes.** What is being estimated cannot be settled before the analysis,
 so step 4 runs two modes by default and steps 4 and 5 list the pairs on which they differ
