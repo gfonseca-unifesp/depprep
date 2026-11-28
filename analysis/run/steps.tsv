@@ -42,3 +42,9 @@ step	script	arguments	needs	access	expected_time	note
 09h	09h_app_times.R	-	09g	-	about 30 min	times of what the app runs (D30)
 07f	07f_intervals.R	-	07 07c 09f	-	minutes	confidence intervals of the reported means; the joint comparators SBSS and MAF
 07g	07g_st_current_default.R	-	07 09f	-	about 30 min (16 processes)	the space-time cells of stage 7 with the current default of R (D29)
+10b	10b_fza_default_sensitivity.R	-	09a 09d	-	about 9 h (10 processes)	sensitivity runs with the default of R (conditional + AR), amendment protocol-v1.3.2 section 18.2
+10c	10c_fza_spike_in.R	-	09a 09d	-	about 8 h (10 processes)	planted classes, planted correlation and the negative control in the Foz, amendment protocol-v1.3.2 section 18.1
+10d	10d_global_vs_groups.R	-	07	-	minutes	global basis against bases by group on the stage 7 replicates, amendment protocol-v1.3.2 section 18.3
+10e	10e_iid_baseline.R	-	07	-	minutes	broken stick under independence, amendment protocol-v1.3.2 section 18.4
+10f	10f_fza_missing_partitions.R	-	09a 09d	-	minutes	complete rows of the partitions and the noise in Table 4, amendment protocol-v1.3.2 section 18.6
+10g	10g_weak_classes.R	-	-	-	about 2 h (8 processes)	weaker classes, amendment protocol-v1.3.2 section 18.5

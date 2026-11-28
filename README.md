@@ -435,6 +435,12 @@ Run from any folder; `RSCRIPT` sets the R to use. Each step writes its log to
 | | 09f | `09f_r_mode_simulation.R` | Which mode best estimates R in space-time when the association is autocorrelated and sensors have their own noise (resumable) | — | — | 2.5 h |
 | | 09g | `09g_fza_design_effect.R` | The same flow on the shelf and on the slope, to measure the effect of the extent of the grid | 09d | — | 1 h |
 | | 09h | `09h_app_times.R` | The time of what the app runs on the shelf and on the slope, for the messages of steps 4 and 5 | 09g | — | 30 min |
+| **10. Amendment protocol-v1.3.2: checks for the paper**<br>`analysis/fza_ocean_setup.R` (shared set-up of the ocean scripts) | 10b | `10b_fza_default_sensitivity.R` | The sensitivity runs of the ocean case (valid fractions 0 and 0.5, the drivers) with the default of R (conditional + AR) | 09a 09d | — | 9 h |
+| | 10c | `10c_fza_spike_in.R` | A known signal in the real cube: planted classes, a planted correlation, and pairs 12 months apart as a negative control (resumable) | 09a 09d | — | 8 h |
+| | 10d | `10d_global_vs_groups.R` | One global basis against one basis per group, on the stage 7 replicates | 07 | — | minutes |
+| | 10e | `10e_iid_baseline.R` | The broken stick on independent data of the sizes of the paper | 07 | — | minutes |
+| | 10f | `10f_fza_missing_partitions.R` | Complete rows of the ocean partitions, the variables that make rows incomplete, and how noise enters the modal classes | 09a 09d | — | minutes |
+| | 10g | `10g_weak_classes.R` | Weaker classes, so that k-means on the raw data is no longer at its ceiling (pilot, then 100 replicates; resumable) | — | — | 2 h |
 
 Notes:
 
